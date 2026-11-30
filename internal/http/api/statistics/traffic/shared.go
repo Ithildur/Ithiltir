@@ -43,24 +43,46 @@ type trafficSettingsInput struct {
 }
 
 type trafficQueryInput struct {
-	ServerID          int64
-	Iface             string
-	UsageMode         trafficstore.UsageMode
-	CycleMode         trafficstore.BillingCycleMode
-	BillingStartDay   int
-	BillingAnchorDate string
-	BillingTimezone   string
-	DirectionMode     trafficstore.DirectionMode
-	Months            int
-	Period            trafficstore.TrafficPeriod
+	ServerID int64
+	Iface    string
+	Months   int
+	Period   trafficstore.TrafficPeriod
+	Settings trafficstore.Settings
 }
 
-func (h *handler) isAuthorized(r *http.Request) bool {
-	return routes.Authenticated(r.Context())
+func (h *handler) readQuery(w http.ResponseWriter, r *http.Request, withPeriod bool) (trafficQueryInput, bool) {
+	ctx := r.Context()
+	defaults, err := loadSettings(ctx, h.traffic, h.location)
+	if err != nil {
+		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch traffic settings")
+		return trafficQueryInput{}, false
+	}
+	in, err := parseTrafficQuery(r.URL.Query(), withPeriod)
+	if err != nil {
+		httperr.TryWrite(w, httperr.InvalidRequest(err))
+		return trafficQueryInput{}, false
+	}
+	allowed, err := h.canReadTraffic(ctx, r, in.ServerID)
+	if err != nil {
+		writeTrafficAccessError(w, err)
+		return trafficQueryInput{}, false
+	}
+	if !allowed {
+		httperr.TryWrite(w, httperr.Forbidden(errTrafficGuestForbidden))
+		return trafficQueryInput{}, false
+	}
+	in.Settings, err = infra.WithPGReadTimeout(ctx, func(c context.Context) (trafficstore.Settings, error) {
+		return h.traffic.EffectiveServerSettings(c, in.ServerID, defaults)
+	})
+	if err != nil {
+		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch traffic settings")
+		return trafficQueryInput{}, false
+	}
+	return in, true
 }
 
 func (h *handler) canReadTraffic(ctx context.Context, r *http.Request, serverID int64) (bool, error) {
-	if h.isAuthorized(r) {
+	if routes.Authenticated(r.Context()) {
 		exists, err := infra.WithPGReadTimeout(ctx, func(c context.Context) (bool, error) {
 			return h.node.NodeExists(c, serverID)
 		})
@@ -107,16 +129,13 @@ func loadSettings(ctx context.Context, st *trafficstore.Store, loc *time.Locatio
 	return trafficstore.SettingsWithTimezone(settings, loc)
 }
 
-func loadP95Enabled(ctx context.Context, st *trafficstore.Store, serverID int64) (bool, error) {
-	dbCtx, cancel := context.WithTimeout(ctx, config.PGReadTimeout)
-	defer cancel()
-	return st.TrafficP95Enabled(dbCtx, serverID)
-}
-
-func loadEffectiveSettings(ctx context.Context, st *trafficstore.Store, serverID int64, defaults trafficstore.Settings, loc *time.Location) (trafficstore.Settings, error) {
-	dbCtx, cancel := context.WithTimeout(ctx, config.PGReadTimeout)
-	defer cancel()
-	return st.EffectiveServerSettings(dbCtx, serverID, defaults)
+func (h *handler) loadP95Enabled(ctx context.Context, in trafficQueryInput) (bool, error) {
+	if in.Settings.UsageMode != trafficstore.UsageBilling {
+		return false, nil
+	}
+	return infra.WithPGReadTimeout(ctx, func(c context.Context) (bool, error) {
+		return h.traffic.TrafficP95Enabled(c, in.ServerID)
+	})
 }
 
 func patchSettings(ctx context.Context, st *trafficstore.Store, patch trafficstore.SettingsPatch) error {
@@ -163,7 +182,7 @@ func (in trafficSettingsInput) patch() trafficstore.SettingsPatch {
 	}
 }
 
-func parseTrafficQuery(q url.Values, defaults trafficstore.Settings) (trafficQueryInput, error) {
+func parseTrafficQuery(q url.Values, withPeriod bool) (trafficQueryInput, error) {
 	serverID, err := parseServerID(q)
 	if err != nil {
 		return trafficQueryInput{}, err
@@ -185,27 +204,19 @@ func parseTrafficQuery(q url.Values, defaults trafficstore.Settings) (trafficQue
 	if err != nil {
 		return trafficQueryInput{}, err
 	}
+	period := trafficstore.TrafficPeriodCurrent
+	if withPeriod {
+		period, err = parseTrafficPeriod(q.Get("period"))
+		if err != nil {
+			return trafficQueryInput{}, err
+		}
+	}
 	return trafficQueryInput{
-		ServerID:          serverID,
-		Iface:             iface,
-		UsageMode:         defaults.UsageMode,
-		CycleMode:         defaults.CycleMode,
-		BillingStartDay:   defaults.BillingStartDay,
-		BillingAnchorDate: defaults.BillingAnchorDate,
-		BillingTimezone:   defaults.BillingTimezone,
-		DirectionMode:     defaults.DirectionMode,
-		Months:            months,
-		Period:            trafficstore.TrafficPeriodCurrent,
+		ServerID: serverID,
+		Iface:    iface,
+		Months:   months,
+		Period:   period,
 	}, nil
-}
-
-func (in *trafficQueryInput) applySettings(settings trafficstore.Settings) {
-	in.UsageMode = settings.UsageMode
-	in.CycleMode = settings.CycleMode
-	in.BillingStartDay = settings.BillingStartDay
-	in.BillingAnchorDate = settings.BillingAnchorDate
-	in.BillingTimezone = settings.BillingTimezone
-	in.DirectionMode = settings.DirectionMode
 }
 
 func parseServerID(q url.Values) (int64, error) {
@@ -258,18 +269,18 @@ func formatTime(t time.Time) string {
 }
 
 func queryFromInput(in trafficQueryInput, loc *time.Location) (trafficstore.TrafficQuery, error) {
-	cycleLoc, err := trafficstore.SettingsLocation(trafficstore.Settings{BillingTimezone: in.BillingTimezone}, loc)
+	cycleLoc, err := trafficstore.SettingsLocation(in.Settings, loc)
 	if err != nil {
 		return trafficstore.TrafficQuery{}, err
 	}
 	return trafficstore.TrafficQuery{
 		ServerID:          in.ServerID,
 		Iface:             in.Iface,
-		UsageMode:         in.UsageMode,
-		CycleMode:         in.CycleMode,
-		BillingStartDay:   in.BillingStartDay,
-		BillingAnchorDate: in.BillingAnchorDate,
-		DirectionMode:     in.DirectionMode,
+		UsageMode:         in.Settings.UsageMode,
+		CycleMode:         in.Settings.CycleMode,
+		BillingStartDay:   in.Settings.BillingStartDay,
+		BillingAnchorDate: in.Settings.BillingAnchorDate,
+		DirectionMode:     in.Settings.DirectionMode,
 		Location:          cycleLoc,
 		Ref:               time.Now(),
 		Period:            in.Period,

@@ -22,9 +22,6 @@ type ServerTrafficSource struct {
 }
 
 func (s *Store) ServerTrafficSource(ctx context.Context, serverID int64, start time.Time) (ServerTrafficSource, error) {
-	if s == nil || s.db == nil {
-		return ServerTrafficSource{}, fmt.Errorf("store: db is nil")
-	}
 	if serverID <= 0 {
 		return ServerTrafficSource{}, fmt.Errorf("invalid server id")
 	}
@@ -76,9 +73,6 @@ func (s *Store) ServerTrafficSource(ctx context.Context, serverID int64, start t
 }
 
 func (s *Store) RebuildTraffic5mChunk(ctx context.Context, serverID int64, ifaces []string, start, end time.Time) error {
-	if s == nil || s.db == nil {
-		return fmt.Errorf("store: db is nil")
-	}
 	if serverID <= 0 {
 		return fmt.Errorf("invalid server id")
 	}
@@ -137,7 +131,7 @@ func loadRebuildNICRows(tx *gorm.DB, serverID int64, ifaces []string, start, end
 	}
 	b.WriteString(`
 	),
-	window_rows AS (
+	current_rows AS (
 		SELECT
 			n.server_id,
 			n.iface,
@@ -147,56 +141,8 @@ func loadRebuildNICRows(tx *gorm.DB, serverID int64, ifaces []string, start, end
 		FROM nic_metrics n
 		JOIN scoped_pairs s ON s.server_id = n.server_id AND s.iface = n.iface
 		WHERE n.collected_at >= ? AND n.collected_at < ?
-	),
-	prev_rows AS (
-		SELECT
-			s.server_id,
-			s.iface,
-			p.collected_at,
-			p.bytes_recv,
-			p.bytes_sent
-		FROM scoped_pairs s
-		JOIN LATERAL (
-			SELECT
-				n.collected_at,
-				n.bytes_recv,
-				n.bytes_sent
-			FROM nic_metrics n
-			WHERE n.server_id = s.server_id
-				AND n.iface = s.iface
-				AND n.collected_at < ?
-			ORDER BY n.collected_at DESC
-			LIMIT 1
-		) p ON true
-	),
-	next_rows AS (
-		SELECT
-			s.server_id,
-			s.iface,
-			p.collected_at,
-			p.bytes_recv,
-			p.bytes_sent
-		FROM scoped_pairs s
-		JOIN LATERAL (
-			SELECT
-				n.collected_at,
-				n.bytes_recv,
-				n.bytes_sent
-			FROM nic_metrics n
-			WHERE n.server_id = s.server_id
-				AND n.iface = s.iface
-				AND n.collected_at >= ?
-			ORDER BY n.collected_at ASC
-			LIMIT 1
-		) p ON true
-	)
-	SELECT server_id, iface, collected_at, bytes_recv, bytes_sent FROM prev_rows
-	UNION ALL
-	SELECT server_id, iface, collected_at, bytes_recv, bytes_sent FROM window_rows
-	UNION ALL
-	SELECT server_id, iface, collected_at, bytes_recv, bytes_sent FROM next_rows
-	ORDER BY server_id, iface, collected_at
-	`)
+	),`)
+	b.WriteString(trafficSampleWindowSQL)
 	args = append(args, start, end, start, end)
 	err := tx.Raw(b.String(), args...).Scan(&rows).Error
 	return rows, err

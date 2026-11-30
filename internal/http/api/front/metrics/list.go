@@ -119,9 +119,6 @@ func (h *handler) fetchPage(ctx context.Context, limit, offset int, authorized b
 }
 
 func parseLimit(raw string) (int, error) {
-	if raw == "" {
-		return 0, errors.New("limit must be a positive integer")
-	}
 	n, err := strconv.Atoi(raw)
 	if err != nil || n <= 0 {
 		return 0, errors.New("limit must be a positive integer")
@@ -158,9 +155,6 @@ func filterGuestNodes(nodes []metrics.NodeView, ids []int64, allowed map[int64]s
 }
 
 func parseOffset(raw string) (int, error) {
-	if raw == "" {
-		return 0, errors.New("offset must be a non-negative integer")
-	}
 	n, err := strconv.Atoi(raw)
 	if err != nil || n < 0 {
 		return 0, errors.New("offset must be a non-negative integer")
@@ -172,9 +166,6 @@ func parseOffset(raw string) (int, error) {
 }
 
 func parseList(r *http.Request) (listInput, error) {
-	if r == nil {
-		return listInput{}, errors.New("request is required")
-	}
 	q := r.URL.Query()
 	rawLimit := q.Get("limit")
 	rawOffset := q.Get("offset")
@@ -227,8 +218,5 @@ func sortByOrder(nodes []metrics.NodeView) {
 }
 
 func logCacheWarn(ctx context.Context, action string, err error) {
-	if err == nil {
-		return
-	}
 	infra.WithModule("front").Warn(ctx, "cache issue", err, slog.String("action", action))
 }

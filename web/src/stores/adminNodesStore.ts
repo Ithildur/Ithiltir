@@ -238,11 +238,10 @@ export const addAdminNode = async (): Promise<boolean> => {
   }
 };
 
-export const renameAdminNode = async (id: number, name: string): Promise<boolean> => {
+export const renameAdminNode = async (id: number, name: string): Promise<void> => {
   await updateNode(id, { name });
   invalidateAdminNodeRowsLoad();
   patchNode(id, { name });
-  return true;
 };
 
 export const setAdminNodeGuestVisible = async (
@@ -342,11 +341,10 @@ export const saveAdminNodeTrafficSettings = async (
   }
 };
 
-export const removeAdminNode = async (id: number): Promise<boolean> => {
+export const removeAdminNode = async (id: number): Promise<void> => {
   await deleteNode(id);
   invalidateAdminNodeRowsLoad();
   setAdminNodes((nodes) => nodes.filter((node) => node.id !== id));
-  return true;
 };
 
 export const saveAdminNodeVMSettings = async (

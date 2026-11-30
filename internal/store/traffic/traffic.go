@@ -89,9 +89,6 @@ type TrafficIface struct {
 }
 
 func (s *Store) TrafficServerName(ctx context.Context, serverID int64) (string, error) {
-	if s == nil || s.db == nil {
-		return "", fmt.Errorf("store: db is nil")
-	}
 	if serverID <= 0 {
 		return "", fmt.Errorf("invalid server id")
 	}
@@ -172,9 +169,6 @@ type trafficBucket struct {
 }
 
 func (s *Store) ListTrafficIfaces(ctx context.Context, serverID int64) ([]TrafficIface, error) {
-	if s == nil || s.db == nil {
-		return nil, fmt.Errorf("store: db is nil")
-	}
 	if serverID <= 0 {
 		return nil, fmt.Errorf("invalid server id")
 	}
@@ -195,9 +189,6 @@ func (s *Store) ListTrafficIfaces(ctx context.Context, serverID int64) ([]Traffi
 }
 
 func (s *Store) TrafficP95Enabled(ctx context.Context, serverID int64) (bool, error) {
-	if s == nil || s.db == nil {
-		return false, fmt.Errorf("store: db is nil")
-	}
 	if serverID <= 0 {
 		return false, fmt.Errorf("invalid server id")
 	}
@@ -213,9 +204,6 @@ func (s *Store) TrafficP95Enabled(ctx context.Context, serverID int64) (bool, er
 }
 
 func (s *Store) EffectiveServerSettings(ctx context.Context, serverID int64, defaults Settings) (Settings, error) {
-	if s == nil || s.db == nil {
-		return Settings{}, fmt.Errorf("store: db is nil")
-	}
 	if serverID <= 0 {
 		return Settings{}, fmt.Errorf("invalid server id")
 	}
@@ -244,23 +232,23 @@ func (s *Store) EffectiveServerSettings(ctx context.Context, serverID int64, def
 	settings, err := SettingsWithServerCycle(defaults, ServerCycleSettings{
 		Mode:              ServerCycleMode(row.CycleMode),
 		BillingStartDay:   int(row.BillingStartDay),
-		BillingAnchorDate: strings.TrimSpace(row.BillingAnchorDate),
-		BillingTimezone:   strings.TrimSpace(row.BillingTimezone),
+		BillingAnchorDate: row.BillingAnchorDate,
+		BillingTimezone:   row.BillingTimezone,
 	})
 	if err != nil {
 		return Settings{}, fmt.Errorf("server %d traffic cycle settings: %w", serverID, err)
 	}
-	settings, err = SettingsWithServerDirection(settings, ServerDirectionMode(row.DirectionMode))
-	if err != nil {
-		return Settings{}, fmt.Errorf("server %d traffic direction settings: %w", serverID, err)
+	direction, ok := NormalizeServerDirectionMode(ServerDirectionMode(row.DirectionMode))
+	if !ok {
+		return Settings{}, fmt.Errorf("server %d traffic direction settings: %w", serverID, ErrInvalidServerDirectionMode)
+	}
+	if direction != ServerDirectionDefault {
+		settings.DirectionMode = DirectionMode(direction)
 	}
 	return settings, nil
 }
 
 func (s *Store) TrafficSummary(ctx context.Context, q TrafficQuery) (TrafficSummary, error) {
-	if s == nil || s.db == nil {
-		return TrafficSummary{}, fmt.Errorf("store: db is nil")
-	}
 	q, err := normalizeTrafficQuery(q)
 	if err != nil {
 		return TrafficSummary{}, err
@@ -292,9 +280,6 @@ func (s *Store) TrafficSummary(ctx context.Context, q TrafficQuery) (TrafficSumm
 }
 
 func (s *Store) TrafficMonthly(ctx context.Context, q TrafficMonthlyQuery) ([]TrafficSummary, error) {
-	if s == nil || s.db == nil {
-		return nil, fmt.Errorf("store: db is nil")
-	}
 	if q.Months <= 0 {
 		return nil, fmt.Errorf("months must be between 1 and %d", trafficMaxMonthlyMonths)
 	}
@@ -480,9 +465,6 @@ type trafficMonthlySettingsKey struct {
 }
 
 func (s *Store) RefreshTrafficMonthlySnapshots(ctx context.Context, settings Settings, loc *time.Location, ref time.Time, lookback time.Duration) error {
-	if s == nil || s.db == nil {
-		return fmt.Errorf("store: db is nil")
-	}
 	settings, err := NormalizeSettings(settings)
 	if err != nil {
 		return err
@@ -634,8 +616,8 @@ func (c trafficMonthlyCandidate) serverCycleSettings() ServerCycleSettings {
 	return ServerCycleSettings{
 		Mode:              ServerCycleMode(c.CycleMode),
 		BillingStartDay:   c.BillingStartDay,
-		BillingAnchorDate: strings.TrimSpace(c.BillingAnchorDate),
-		BillingTimezone:   strings.TrimSpace(c.BillingTimezone),
+		BillingAnchorDate: c.BillingAnchorDate,
+		BillingTimezone:   c.BillingTimezone,
 	}
 }
 

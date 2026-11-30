@@ -249,8 +249,7 @@ export const useAlertChannels = ({
         },
         async () => {
           try {
-            const didDelete = await deleteAlertChannel(channel.id);
-            if (!didDelete) return;
+            await deleteAlertChannel(channel.id);
             if (settings?.channel_ids.includes(channel.id)) {
               await fetchSettings();
             }

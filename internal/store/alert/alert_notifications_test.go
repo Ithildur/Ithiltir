@@ -199,12 +199,9 @@ func TestIntegrationNotificationDeliveryState(t *testing.T) {
 		now := notificationTestTime()
 		row := createNotificationOutbox(t, db, event.ID, channel, model.OutboxStatusPending, now)
 
-		leased, err := st.TakeNextNotification(ctx, now)
-		if err != nil {
-			t.Fatalf("TakeNextNotification() error = %v", err)
-		}
-		if leased == nil || leased.ID != row.ID {
-			t.Fatalf("TakeNextNotification() = %+v, want id %d", leased, row.ID)
+		leased := takeSingleNotification(t, ctx, st, now)
+		if leased.ID != row.ID {
+			t.Fatalf("TakeNotificationBatch() = %+v, want id %d", leased, row.ID)
 		}
 
 		next := channel
@@ -259,12 +256,9 @@ func TestIntegrationNotificationDeliveryState(t *testing.T) {
 		second := createNotificationOutbox(t, db, event.ID, channel, model.OutboxStatusBlocked, now)
 		paused := createNotificationOutbox(t, db, event.ID, channel, model.OutboxStatusPaused, now)
 
-		leased, err := st.TakeNextNotification(ctx, now)
-		if err != nil {
-			t.Fatalf("TakeNextNotification() error = %v", err)
-		}
-		if leased == nil || leased.ID != first.ID {
-			t.Fatalf("TakeNextNotification() = %+v, want first blocked id %d", leased, first.ID)
+		leased := takeSingleNotification(t, ctx, st, now)
+		if leased.ID != first.ID {
+			t.Fatalf("TakeNotificationBatch() = %+v, want first blocked id %d", leased, first.ID)
 		}
 		nextProbe := now.Add(5 * time.Minute)
 		if err := st.BlockNotification(ctx, NotificationFailure{
@@ -335,13 +329,7 @@ func TestIntegrationNotificationDeliveryState(t *testing.T) {
 
 		channel = loadNotifyChannel(t, db, channel.ID)
 		leaseAt := notificationTestTime().Add(time.Second)
-		leased, err = st.TakeNextNotification(ctx, leaseAt)
-		if err != nil {
-			t.Fatalf("TakeNextNotification(recovered) error = %v", err)
-		}
-		if leased == nil {
-			t.Fatal("TakeNextNotification(recovered) returned nil")
-		}
+		leased = takeSingleNotification(t, ctx, st, leaseAt)
 		if err := db.Model(&model.AlertNotificationOutbox{}).
 			Where("id = ?", second.ID).
 			Updates(map[string]any{
@@ -378,12 +366,9 @@ func TestIntegrationBlockedDeliveryCoalescesChannelQueue(t *testing.T) {
 	pending := createNotificationOutbox(t, db, event.ID, channel, model.OutboxStatusPending, now.Add(time.Minute))
 	retry := createNotificationOutbox(t, db, event.ID, channel, model.OutboxStatusRetry, now.Add(time.Minute))
 
-	leased, err := st.TakeNextNotification(ctx, now)
-	if err != nil {
-		t.Fatalf("TakeNextNotification() error = %v", err)
-	}
-	if leased == nil || leased.ID != probe.ID {
-		t.Fatalf("TakeNextNotification() = %+v, want id %d", leased, probe.ID)
+	leased := takeSingleNotification(t, ctx, st, now)
+	if leased.ID != probe.ID {
+		t.Fatalf("TakeNotificationBatch() = %+v, want id %d", leased, probe.ID)
 	}
 	nextProbe := now.Add(5 * time.Minute)
 	if err := st.BlockNotification(ctx, NotificationFailure{
@@ -441,12 +426,9 @@ func TestIntegrationTakeNotificationPreservesProbeAcrossCrash(t *testing.T) {
 		t.Fatalf("set probe count: %v", err)
 	}
 
-	taken, err := st.TakeNextNotification(ctx, now)
-	if err != nil {
-		t.Fatalf("TakeNextNotification() error = %v", err)
-	}
-	if taken == nil || taken.ID != row.ID {
-		t.Fatalf("TakeNextNotification() = %+v, want id %d", taken, row.ID)
+	taken := takeSingleNotification(t, ctx, st, now)
+	if taken.ID != row.ID {
+		t.Fatalf("TakeNotificationBatch() = %+v, want id %d", taken, row.ID)
 	}
 	if !taken.IsProbe {
 		t.Fatalf("taken probe = %+v, want persisted probe marker", taken)
@@ -457,12 +439,9 @@ func TestIntegrationTakeNotificationPreservesProbeAcrossCrash(t *testing.T) {
 	}
 
 	recoveredAt := now.Add(time.Second)
-	recovered, err := st.TakeNextNotification(ctx, recoveredAt)
-	if err != nil {
-		t.Fatalf("TakeNextNotification(recovered) error = %v", err)
-	}
-	if recovered == nil || recovered.ID != row.ID || !recovered.IsProbe {
-		t.Fatalf("TakeNextNotification(recovered) = %+v, want probe id %d", recovered, row.ID)
+	recovered := takeSingleNotification(t, ctx, st, recoveredAt)
+	if recovered.ID != row.ID || !recovered.IsProbe {
+		t.Fatalf("TakeNotificationBatch(recovered) = %+v, want probe id %d", recovered, row.ID)
 	}
 
 	next := recoveredAt.Add(time.Second)
@@ -485,12 +464,9 @@ func TestIntegrationCompleteNotificationIsIdempotent(t *testing.T) {
 	now := notificationTestTime()
 	row := createNotificationOutbox(t, db, event.ID, channel, model.OutboxStatusPending, now)
 
-	taken, err := st.TakeNextNotification(ctx, now)
-	if err != nil {
-		t.Fatalf("TakeNextNotification() error = %v", err)
-	}
-	if taken == nil || taken.ID != row.ID {
-		t.Fatalf("TakeNextNotification() = %+v, want id %d", taken, row.ID)
+	taken := takeSingleNotification(t, ctx, st, now)
+	if taken.ID != row.ID {
+		t.Fatalf("TakeNotificationBatch() = %+v, want id %d", taken, row.ID)
 	}
 	if err := st.CompleteNotification(ctx, row.ID, channel.ID, channel.Revision, now); err != nil {
 		t.Fatalf("CompleteNotification() error = %v", err)
@@ -517,12 +493,9 @@ func TestIntegrationOperationalFailureDoesNotConsumeDeliveryBudget(t *testing.T)
 	now := notificationTestTime()
 	row := createNotificationOutbox(t, db, event.ID, channel, model.OutboxStatusPending, now)
 
-	taken, err := st.TakeNextNotification(ctx, now)
-	if err != nil {
-		t.Fatalf("TakeNextNotification() error = %v", err)
-	}
-	if taken == nil || taken.ID != row.ID || taken.AttemptCount != 0 {
-		t.Fatalf("TakeNextNotification() = %+v, want uncounted lease for %d", taken, row.ID)
+	taken := takeSingleNotification(t, ctx, st, now)
+	if taken.ID != row.ID || taken.AttemptCount != 0 {
+		t.Fatalf("TakeNotificationBatch() = %+v, want uncounted lease for %d", taken, row.ID)
 	}
 
 	next := now.Add(time.Second)
@@ -537,12 +510,9 @@ func TestIntegrationOperationalFailureDoesNotConsumeDeliveryBudget(t *testing.T)
 		t.Fatalf("operational failure changed channel health: %+v", gotChannel)
 	}
 
-	taken, err = st.TakeNextNotification(ctx, next)
-	if err != nil {
-		t.Fatalf("TakeNextNotification(retry) error = %v", err)
-	}
-	if taken == nil || taken.AttemptCount != 0 {
-		t.Fatalf("TakeNextNotification(retry) = %+v, want intact delivery budget", taken)
+	taken = takeSingleNotification(t, ctx, st, next)
+	if taken.AttemptCount != 0 {
+		t.Fatalf("TakeNotificationBatch(retry) = %+v, want intact delivery budget", taken)
 	}
 	failure := NotificationFailure{
 		ID:            row.ID,
@@ -573,12 +543,9 @@ func TestIntegrationOperationalFailureDoesNotConsumeDeliveryBudget(t *testing.T)
 	}
 
 	invalid := createNotificationOutbox(t, db, event.ID, channel, model.OutboxStatusPending, now)
-	taken, err = st.TakeNextNotification(ctx, now)
-	if err != nil {
-		t.Fatalf("TakeNextNotification(invalid payload) error = %v", err)
-	}
-	if taken == nil || taken.ID != invalid.ID {
-		t.Fatalf("TakeNextNotification(invalid payload) = %+v, want id %d", taken, invalid.ID)
+	taken = takeSingleNotification(t, ctx, st, now)
+	if taken.ID != invalid.ID {
+		t.Fatalf("TakeNotificationBatch(invalid payload) = %+v, want id %d", taken, invalid.ID)
 	}
 	if err := st.DiscardNotification(ctx, NotificationFailure{
 		ID:        invalid.ID,
@@ -633,6 +600,18 @@ func TestIntegrationEnqueueSystemNotificationIsDurableAndIdempotent(t *testing.T
 	if rows[0].EventID != nil || rows[0].Transition != "available" {
 		t.Fatalf("system notification = %+v", rows[0])
 	}
+}
+
+func takeSingleNotification(t *testing.T, ctx context.Context, st *Store, now time.Time) model.AlertNotificationOutbox {
+	t.Helper()
+	batch, err := st.TakeNotificationBatch(ctx, now)
+	if err != nil {
+		t.Fatalf("TakeNotificationBatch() error = %v", err)
+	}
+	if len(batch) != 1 {
+		t.Fatalf("TakeNotificationBatch() returned %d rows, want 1", len(batch))
+	}
+	return batch[0]
 }
 
 func createNotificationFixture(t *testing.T, db *gorm.DB, suffix string) (model.NotifyChannel, model.AlertEvent) {

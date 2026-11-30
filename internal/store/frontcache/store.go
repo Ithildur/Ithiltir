@@ -27,14 +27,6 @@ type Store struct {
 	guestVisibilitySF singleflight.Group
 }
 
-func (s *Store) currentProjectionVersion() uint64 {
-	return s.projection.Version()
-}
-
-func (s *Store) publishProjectionIfCurrent(version uint64, fn func() error) (bool, error) {
-	return s.projection.Publish(version, fn)
-}
-
 type cacheBackend interface {
 	loadSmartRuntimes(ctx context.Context, ids []int64) (map[int64]*frontSmartRuntime, error)
 	fetchSnapshotCache(ctx context.Context) ([]metrics.NodeView, bool, error)

@@ -194,19 +194,6 @@ const notificationPredecessorReady = `transition <> 'closed' OR NOT EXISTS (
 	AND opened.status IN ('pending', 'sending', 'retry', 'blocked', 'paused')
 )`
 
-func (s *Store) TakeNextNotification(ctx context.Context, now time.Time) (*model.AlertNotificationOutbox, error) {
-	var item *model.AlertNotificationOutbox
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var err error
-		item, err = takeNextNotification(tx, now)
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	return item, nil
-}
-
 func takeNextNotification(tx *gorm.DB, now time.Time) (*model.AlertNotificationOutbox, error) {
 	var item model.AlertNotificationOutbox
 	err := tx.
@@ -341,11 +328,11 @@ func (s *Store) CompleteNotification(
 }
 
 func (s *Store) RetryNotification(ctx context.Context, failure NotificationFailure) error {
-	return s.recordNotificationFailure(ctx, failure, model.OutboxStatusRetry, false)
+	return s.recordNotificationFailure(ctx, failure, model.OutboxStatusRetry)
 }
 
 func (s *Store) BlockNotification(ctx context.Context, failure NotificationFailure) error {
-	return s.recordNotificationFailure(ctx, failure, model.OutboxStatusBlocked, true)
+	return s.recordNotificationFailure(ctx, failure, model.OutboxStatusBlocked)
 }
 
 // RequeueNotification releases an in-flight item after a local worker or storage
@@ -410,7 +397,6 @@ func (s *Store) recordNotificationFailure(
 	ctx context.Context,
 	failure NotificationFailure,
 	status model.OutboxStatus,
-	coalesce bool,
 ) error {
 	if failure.ChannelRevision <= 0 {
 		return fmt.Errorf("record notification failure: channel revision is required")
@@ -444,13 +430,14 @@ func (s *Store) recordNotificationFailure(
 
 		updates := notificationFailureUpdates(failure, status)
 		updates["attempt_count"] = gorm.Expr("attempt_count + 1")
-		if status == model.OutboxStatusBlocked {
+		blocked := status == model.OutboxStatusBlocked
+		if blocked {
 			updates["probe_count"] = gorm.Expr("probe_count + 1")
 		}
 		if err := updateSendingNotification(tx, failure.ID, failure.ChannelID, updates); err != nil {
 			return err
 		}
-		if coalesce {
+		if blocked {
 			if err := tx.Model(&model.AlertNotificationOutbox{}).
 				Where("channel_id = ? AND status IN ?", failure.ChannelID, []model.OutboxStatus{
 					model.OutboxStatusPending,

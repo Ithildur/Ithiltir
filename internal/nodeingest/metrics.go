@@ -54,10 +54,7 @@ func (h *Receiver) Metrics(ctx context.Context, secret string, server model.Serv
 		return Response{}, err
 	}
 	var validated *validatedMetrics
-	for attempt := range metricsIdentityAttempts {
-		if err != nil {
-			break
-		}
+	for range metricsIdentityAttempts {
 		lockedID := server.ID
 		err = h.node.WithMetricsIngest(ctx, lockedID, func() error {
 			current, authErr := h.Authenticate(ctx, in.secret)
@@ -75,16 +72,13 @@ func (h *Receiver) Metrics(ctx context.Context, secret string, server model.Serv
 			}
 			var currentUpdated bool
 			currentUpdated, err = h.persistMetrics(ctx, validated, ip, logger)
-			if err == nil && currentUpdated && validated.snapshot != nil {
+			if err == nil && currentUpdated {
 				h.alert.MarkServerMetrics(validated.server.ID, *validated.snapshot)
 			}
 			return err
 		})
 		if !errors.Is(err, errMetricsIdentityChanged) {
 			break
-		}
-		if attempt+1 < metricsIdentityAttempts {
-			err = nil
 		}
 	}
 	if errors.Is(err, errMetricsIdentityChanged) {

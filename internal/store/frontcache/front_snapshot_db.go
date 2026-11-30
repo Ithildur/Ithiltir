@@ -126,7 +126,6 @@ func (s *Store) fetchFrontProjections(ctx context.Context, staleAfterSec int, li
 		return nil, err
 	}
 
-	nodes := make([]metrics.NodeView, 0, len(rows))
 	projections := make([]frontNodeProjection, 0, len(rows))
 	logger := infra.Log()
 	for _, m := range rows {
@@ -156,31 +155,22 @@ func (s *Store) fetchFrontProjections(ctx context.Context, staleAfterSec int, li
 				slog.Int64("server_id", srv.ID),
 			)
 		}
-		view := metrics.BuildNodeView(srv, report, staleAfterSec)
-		nodes = append(nodes, view)
 		projections = append(projections, frontNodeProjection{
-			Node:        view,
+			Node:        metrics.BuildNodeView(srv, report, staleAfterSec),
 			Meta:        frontNodeMetaFromServer(srv),
 			MemoryTotal: m.MemTotal,
 			SwapTotal:   m.SwapTotal,
 		})
 	}
 	if withSmart {
-		if err := s.applySmartRuntimeFields(ctx, nodes); err != nil {
+		if err := s.applySmartRuntimeFields(ctx, projections); err != nil {
 			return nil, fmt.Errorf("load smart runtime: %w", err)
 		}
-	}
-	for i := range nodes {
-		projections[i].Node = nodes[i]
 	}
 	return projections, nil
 }
 
 func (s *Store) fetchDiskLogical(ctx context.Context, ids []int64) (map[int64][]metrics.DiskLogicalMetrics, error) {
-	if len(ids) == 0 {
-		return nil, nil
-	}
-
 	var rows []model.ServerCurrentDiskUsageMetric
 	if err := s.db.WithContext(ctx).
 		Table("server_current_disk_usage_metrics").
@@ -216,10 +206,6 @@ func (s *Store) fetchDiskLogical(ctx context.Context, ids []int64) (map[int64][]
 }
 
 func (s *Store) fetchDiskBaseIO(ctx context.Context, ids []int64) (map[int64][]metrics.DiskBaseIOMetrics, error) {
-	if len(ids) == 0 {
-		return nil, nil
-	}
-
 	var rows []model.ServerCurrentDiskMetric
 	if err := s.db.WithContext(ctx).
 		Table("server_current_disk_metrics").
@@ -257,10 +243,6 @@ func (s *Store) fetchDiskBaseIO(ctx context.Context, ids []int64) (map[int64][]m
 }
 
 func (s *Store) fetchNICs(ctx context.Context, ids []int64) (map[int64][]metrics.NetIOMetrics, error) {
-	if len(ids) == 0 {
-		return nil, nil
-	}
-
 	var rows []model.ServerCurrentNICMetric
 	if err := s.db.WithContext(ctx).
 		Table("server_current_nic_metrics").

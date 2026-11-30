@@ -95,7 +95,7 @@ parse_args() {
 
 default_install_lang() {
 	case "${LANG:-}" in
-	zh* | zh_*) echo "zh" ;;
+	zh*) echo "zh" ;;
 	*) echo "en" ;;
 	esac
 }
@@ -323,7 +323,7 @@ prompt_string() {
 }
 
 prompt_language() {
-	local default="${1:-$([[ "${INSTALL_LANG:-zh}" == "en" ]] && echo 1 || echo 2)}" ans
+	local default="$([[ "${INSTALL_LANG:-zh}" == "en" ]] && echo 1 || echo 2)" ans
 	while true; do
 		say_err "请选择默认语言（app.language）：" "Select default language (app.language):"
 		say_err "  1) English（en）" "  1) English (en)"

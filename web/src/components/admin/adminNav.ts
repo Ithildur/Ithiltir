@@ -6,5 +6,4 @@ export interface AdminNavItem {
   key: AdminConsoleTab;
   labelKey: TranslationKey;
   icon: LucideIcon;
-  hidden?: boolean;
 }

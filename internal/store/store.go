@@ -54,8 +54,13 @@ func New(
 	}
 }
 
-func (s *Stores) WithSettingsTx(ctx context.Context, fn func(metric *metricdata.Store, system *system.Store) error) error {
+func (s *Stores) PatchAdminSettings(ctx context.Context, mode *metricdata.HistoryGuestAccessMode, patch system.SettingsPatch) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return fn(metricdata.New(tx), system.New(tx))
+		if mode != nil {
+			if err := metricdata.New(tx).SetHistoryGuestAccessMode(ctx, *mode); err != nil {
+				return err
+			}
+		}
+		return system.New(tx).PatchSettings(ctx, patch)
 	})
 }

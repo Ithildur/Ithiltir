@@ -89,28 +89,28 @@ func TestRuntimeUpdatesDoNotChangeProjectionVersion(t *testing.T) {
 	if err := replaceTestSnapshot(st, t.Context(), []metrics.NodeView{node}); err != nil {
 		t.Fatalf("replaceTestSnapshot() error = %v", err)
 	}
-	version := st.currentProjectionVersion()
+	version := st.projection.Version()
 	for i := 0; i < 10; i++ {
 		node.CPU.UsageRatio = float64(i) / 10
 		if err := st.PutNodeRuntime(t.Context(), node, 0, 0); err != nil {
 			t.Fatalf("PutNodeRuntime() error = %v", err)
 		}
 	}
-	if got := st.currentProjectionVersion(); got != version {
+	if got := st.projection.Version(); got != version {
 		t.Fatalf("projection version = %d, want %d after runtime-only writes", got, version)
 	}
 }
 
 func TestUnknownRuntimeChangesProjectionVersionOnce(t *testing.T) {
 	st := newTestStore(nil, nil)
-	version := st.currentProjectionVersion()
+	version := st.projection.Version()
 	node := testNode("1", "unknown")
 	for range 10 {
 		if err := st.PutNodeRuntime(t.Context(), node, 0, 0); err != nil {
 			t.Fatalf("PutNodeRuntime() error = %v", err)
 		}
 	}
-	if got := st.currentProjectionVersion(); got != version+1 {
+	if got := st.projection.Version(); got != version+1 {
 		t.Fatalf("projection version = %d, want %d after repeated unknown runtime", got, version+1)
 	}
 }

@@ -30,7 +30,6 @@ const actionClass =
 const AdminTopbar: React.FC<Props> = ({ tabs, activeTab, onTabChange, versionLabel }) => {
   const brand = useSiteBrandStore((state) => state.brand);
   const { lang, setLang, t } = useI18n();
-  const visibleTabs = React.useMemo(() => tabs.filter((tab) => !tab.hidden), [tabs]);
 
   return (
     <header className="relative z-20 hidden shrink-0 border-b border-(--theme-border-subtle)/80 bg-(--theme-surface-overlay) backdrop-blur-xl dark:border-(--theme-border-default) dark:bg-(--theme-bg-inset)/88 md:block">
@@ -50,7 +49,7 @@ const AdminTopbar: React.FC<Props> = ({ tabs, activeTab, onTabChange, versionLab
         </div>
 
         <nav className="custom-scrollbar flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
-          {visibleTabs.map((tab) => (
+          {tabs.map((tab) => (
             <button
               key={tab.key}
               type="button"

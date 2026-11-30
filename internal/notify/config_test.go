@@ -7,9 +7,10 @@ import (
 
 	"dash/internal/lang"
 	"dash/internal/model"
+	"gorm.io/datatypes"
 )
 
-func TestSessionFromConfig(t *testing.T) {
+func TestTelegramTestMessages(t *testing.T) {
 	tests := []struct {
 		name        string
 		raw         string
@@ -24,20 +25,34 @@ func TestSessionFromConfig(t *testing.T) {
 			wantMTProto: true,
 		},
 		{name: "bot", raw: `{"mode":"bot","bot_token":"token","chat_id":"-1001"}`},
-		{name: "malformed MTProto", raw: `{"mode":"mtproto"}`, wantErr: ErrInvalidConfig},
+		{name: "malformed MTProto", raw: `{"mode":"mtproto"}`, wantErr: ErrTestTelegramConfig},
+		{
+			name:    "MTProto needs login",
+			raw:     `{"mode":"mtproto","api_id":123,"api_hash":"hash","phone":"+10000000000","chat_id":"-1001"}`,
+			wantErr: ErrTestMTProtoLogin,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			session, isMTProto, err := SessionFromConfig([]byte(tt.raw))
+			messages, cfg, err := testMessages(&model.NotifyChannel{
+				Type: model.NotifyTypeTelegram, Config: datatypes.JSON(tt.raw),
+			}, lang.English, Message{Title: "Custom"})
 			if tt.wantErr != nil {
 				if !errors.Is(err, tt.wantErr) {
-					t.Fatalf("SessionFromConfig() error = %v, want %v", err, tt.wantErr)
+					t.Fatalf("testMessages() error = %v, want %v", err, tt.wantErr)
 				}
 				return
 			}
-			if err != nil || session != tt.wantSession || isMTProto != tt.wantMTProto {
-				t.Fatalf("SessionFromConfig() = %q, %v, %v", session, isMTProto, err)
+			mtproto, ok := cfg.(TelegramMTProtoConfig)
+			if err != nil || mtproto.Session != tt.wantSession || ok != tt.wantMTProto {
+				t.Fatalf("testMessages() config = %T, error = %v", cfg, err)
+			}
+			if ok && (len(messages) != 1 || messages[0].Title != "Custom") {
+				t.Fatal("MTProto must send the custom test message")
+			}
+			if !ok && (len(messages) != 2 || messages[0].Title != "Alert test example") {
+				t.Fatal("Telegram Bot must send both test examples")
 			}
 		})
 	}

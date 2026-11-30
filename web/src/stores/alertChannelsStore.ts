@@ -152,11 +152,10 @@ export const saveAlertChannel = async (
   }
 };
 
-export const deleteAlertChannel = async (id: number): Promise<boolean> => {
+export const deleteAlertChannel = async (id: number): Promise<void> => {
   await adminApi.deleteAlertChannel(id);
   useAlertChannelsStore.setState((state) => ({
     channels: state.channels.filter((channel) => channel.id !== id),
   }));
   await refreshAlertChannels();
-  return true;
 };

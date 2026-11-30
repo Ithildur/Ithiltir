@@ -42,7 +42,7 @@ func (s *Store) loadSnapshot(ctx context.Context, timeout time.Duration) ([]metr
 
 func (s *Store) rebuildSnapshot(ctx context.Context, dbTimeout, cacheTimeout time.Duration, staleAfterSec int) ([]metrics.NodeView, error) {
 	for range projectionBuildAttempts {
-		version := s.currentProjectionVersion()
+		version := s.projection.Version()
 		dbCtx, dbCancel := context.WithTimeout(ctx, dbTimeout)
 		projections, err := s.fetchFrontProjections(dbCtx, staleAfterSec, 0, 0, true, 0, true)
 		dbCancel()
@@ -76,12 +76,13 @@ func (s *Store) rebuildSnapshot(ctx context.Context, dbTimeout, cacheTimeout tim
 	return nil, errProjectionChanged
 }
 
-func (s *Store) applySmartRuntimeFields(ctx context.Context, nodes []metrics.NodeView) error {
-	ids := make([]int64, 0, len(nodes))
-	for i := range nodes {
-		id, ok := metrics.ParseNodeID(nodes[i].Node.ID)
+func (s *Store) applySmartRuntimeFields(ctx context.Context, projections []frontNodeProjection) error {
+	ids := make([]int64, 0, len(projections))
+	for _, projection := range projections {
+		rawID := projection.Node.Node.ID
+		id, ok := metrics.ParseNodeID(rawID)
 		if !ok {
-			return fmt.Errorf("%w: %q", errInvalidFrontSnapshotID, nodes[i].Node.ID)
+			return fmt.Errorf("%w: %q", errInvalidFrontSnapshotID, rawID)
 		}
 		ids = append(ids, id)
 	}
@@ -90,7 +91,7 @@ func (s *Store) applySmartRuntimeFields(ctx context.Context, nodes []metrics.Nod
 		return err
 	}
 	for i, id := range ids {
-		applySmartRuntime(&nodes[i], runtimes[id])
+		applySmartRuntime(&projections[i].Node, runtimes[id])
 	}
 	return nil
 }

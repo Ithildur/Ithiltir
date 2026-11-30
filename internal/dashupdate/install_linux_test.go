@@ -178,47 +178,41 @@ func TestRecordRecoveryResultReflectsFinalOutcome(t *testing.T) {
 }
 
 func TestSwitchFailureRollsBackBeforeMigration(t *testing.T) {
-	stopFailure := errors.New("stop failure")
-	activateFailure := errors.New("activate failure")
 	tests := []struct {
-		name string
-		ops  func() installOps
-		want error
+		name   string
+		inject func(*installOps, error)
 	}{
 		{
 			name: "stop",
-			ops: func() installOps {
-				ops := testInstallOps()
+			inject: func(ops *installOps, failure error) {
 				ops.stop = func(context.Context, installPaths, string, stepLogger) error {
-					return stopFailure
+					return failure
 				}
-				return ops
 			},
-			want: stopFailure,
 		},
 		{
 			name: "activate",
-			ops: func() installOps {
-				ops := testInstallOps()
+			inject: func(ops *installOps, failure error) {
 				ops.activate = func(installPaths, string, bool) error {
-					return activateFailure
+					return failure
 				}
-				return ops
 			},
-			want: activateFailure,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			paths, txn := prepareInstallTransaction(t, "rollback-"+tt.name, PhasePrepared, false, false)
+			failure := errors.New(tt.name + " failure")
+			ops := testInstallOps()
+			tt.inject(&ops, failure)
 			if _, err := switchRelease(
 				context.Background(),
 				paths,
 				txn,
 				textReporter{w: io.Discard},
-				tt.ops(),
-			); !errors.Is(err, tt.want) {
-				t.Fatalf("switchRelease() error = %v, want %v", err, tt.want)
+				ops,
+			); !errors.Is(err, failure) {
+				t.Fatalf("switchRelease() error = %v, want %v", err, failure)
 			}
 
 			persisted, err := readTransaction(paths.transactionFile)
@@ -260,25 +254,14 @@ func TestForwardFailureResumesThroughSharedCompletion(t *testing.T) {
 		name      string
 		active    bool
 		wantPhase Phase
-		inject    func(*installOps) func(*testing.T)
+		inject    func(*installOps, func() error)
 	}{
 		{
 			name:      "migration",
 			wantPhase: PhaseMigrating,
-			inject: func(ops *installOps) func(*testing.T) {
-				calls := 0
+			inject: func(ops *installOps, failOnce func() error) {
 				ops.migrate = func(context.Context, installPaths, updateTransaction, stepLogger) error {
-					calls++
-					if calls == 1 {
-						return failure
-					}
-					return nil
-				}
-				return func(t *testing.T) {
-					t.Helper()
-					if calls != 2 {
-						t.Fatalf("migration calls = %d, want 2", calls)
-					}
+					return failOnce()
 				}
 			},
 		},
@@ -286,20 +269,9 @@ func TestForwardFailureResumesThroughSharedCompletion(t *testing.T) {
 			name:      "start",
 			active:    true,
 			wantPhase: PhaseStarting,
-			inject: func(ops *installOps) func(*testing.T) {
-				calls := 0
+			inject: func(ops *installOps, failOnce func() error) {
 				ops.start = func(context.Context, string, stepLogger) error {
-					calls++
-					if calls == 1 {
-						return failure
-					}
-					return nil
-				}
-				return func(t *testing.T) {
-					t.Helper()
-					if calls != 2 {
-						t.Fatalf("start calls = %d, want 2", calls)
-					}
+					return failOnce()
 				}
 			},
 		},
@@ -308,7 +280,14 @@ func TestForwardFailureResumesThroughSharedCompletion(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			paths, txn := prepareInstallTransaction(t, "forward-"+tt.name, PhaseMigrating, true, tt.active)
 			ops := testInstallOps()
-			verify := tt.inject(&ops)
+			calls := 0
+			tt.inject(&ops, func() error {
+				calls++
+				if calls == 1 {
+					return failure
+				}
+				return nil
+			})
 
 			err := finishForward(context.Background(), paths, txn, textReporter{w: io.Discard}, ops)
 			if !errors.Is(err, failure) {
@@ -340,7 +319,9 @@ func TestForwardFailureResumesThroughSharedCompletion(t *testing.T) {
 			if status.Status != StatusCompleted || status.Phase != PhaseDone || status.FailureCode != "" {
 				t.Fatalf("recovered status = %+v", status)
 			}
-			verify(t)
+			if calls != 2 {
+				t.Fatalf("%s calls = %d, want 2", tt.name, calls)
+			}
 		})
 	}
 }

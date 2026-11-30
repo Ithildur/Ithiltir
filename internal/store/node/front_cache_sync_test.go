@@ -34,10 +34,7 @@ func TestIntegrationCreateNodeRollsBackWhenRedisIsUnavailable(t *testing.T) {
 
 func TestIntegrationDeleteNodeRollsBackWhenRedisIsUnavailable(t *testing.T) {
 	st, redisServer := newRedisIntegrationStore(t)
-	srv := createCacheSyncServer(t, st, "delete-redis-failure", 1)
-	if err := st.SyncServerCache(context.Background(), srv); err != nil {
-		t.Fatalf("SyncServerCache() error = %v", err)
-	}
+	srv := createCachedServer(t, st, "delete-redis-failure", 1)
 	redisServer.Close()
 
 	if err := st.DeleteNode(context.Background(), srv.ID); !errors.Is(err, ErrFrontCacheUpdate) {
@@ -58,14 +55,8 @@ func TestIntegrationDeleteNodeRollsBackWhenRedisIsUnavailable(t *testing.T) {
 
 func TestIntegrationUpdateDisplayOrderRollsBackWhenRedisIsUnavailable(t *testing.T) {
 	st, redisServer := newRedisIntegrationStore(t)
-	first := createCacheSyncServer(t, st, "order-first", 2)
-	second := createCacheSyncServer(t, st, "order-second", 1)
-	if err := st.SyncServerCache(context.Background(), first); err != nil {
-		t.Fatalf("SyncServerCache(first) error = %v", err)
-	}
-	if err := st.SyncServerCache(context.Background(), second); err != nil {
-		t.Fatalf("SyncServerCache(second) error = %v", err)
-	}
+	first := createCachedServer(t, st, "order-first", 2)
+	second := createCachedServer(t, st, "order-second", 1)
 	redisServer.Close()
 
 	if err := st.UpdateDisplayOrder(context.Background(), []int64{second.ID, first.ID}); !errors.Is(err, ErrFrontCacheUpdate) {
@@ -92,10 +83,7 @@ func TestIntegrationUpdateDisplayOrderRollsBackWhenRedisIsUnavailable(t *testing
 
 func TestIntegrationUpdateNodeRollsBackWhenRedisIsUnavailable(t *testing.T) {
 	st, redisServer := newRedisIntegrationStore(t)
-	srv := createCacheSyncServer(t, st, "update-redis-failure", 1)
-	if err := st.SyncServerCache(context.Background(), srv); err != nil {
-		t.Fatalf("SyncServerCache() error = %v", err)
-	}
+	srv := createCachedServer(t, st, "update-redis-failure", 1)
 	redisServer.Close()
 
 	name := "not-committed"
@@ -232,6 +220,15 @@ func createCacheSyncServer(t *testing.T, st *Store, name string, order int) mode
 	}
 	if err := st.db.Create(&srv).Error; err != nil {
 		t.Fatalf("Create() error = %v", err)
+	}
+	return srv
+}
+
+func createCachedServer(t *testing.T, st *Store, name string, order int) model.Server {
+	t.Helper()
+	srv := createCacheSyncServer(t, st, name, order)
+	if err := st.SyncServerCache(t.Context(), srv); err != nil {
+		t.Fatalf("SyncServerCache(%q) error = %v", name, err)
 	}
 	return srv
 }

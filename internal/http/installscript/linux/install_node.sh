@@ -337,37 +337,7 @@ validate_runtime_identity() {
   [[ "$RUN_GROUP" =~ ^[a-z_][a-z0-9_-]*$ ]] || { echo "Invalid RUN_GROUP: $RUN_GROUP" >&2; exit 1; }
 }
 
-http_url_parts() {
-  local url="$1" scheme rest authority host port
-  [[ "$url" != *$'\r'* && "$url" != *$'\n'* ]] || return 1
-  if [[ "$url" =~ ^([Hh][Tt][Tt][Pp][Ss]?)://(.*)$ ]]; then
-    scheme="$(printf '%s' "${BASH_REMATCH[1]}" | tr '[:upper:]' '[:lower:]')"
-    rest="${BASH_REMATCH[2]}"
-  else
-    return 1
-  fi
-  authority="${rest%%[/?#]*}"
-  [[ -n "$authority" && "$authority" != *"@"* ]] || return 1
-  if [[ "$authority" =~ ^(\[[^]]+\])(:([0-9]+))?$ ]]; then
-    host="${BASH_REMATCH[1]}"
-    port="${BASH_REMATCH[3]}"
-  elif [[ "$authority" =~ ^([^:]+)(:([0-9]+))?$ ]]; then
-    host="${BASH_REMATCH[1]}"
-    port="${BASH_REMATCH[3]}"
-  else
-    return 1
-  fi
-  host="$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')"
-  [[ -n "$host" ]] || return 1
-  if [[ -n "$port" ]]; then
-    [[ ${#port} -le 5 ]] && ((10#$port >= 1 && 10#$port <= 65535)) || return 1
-  elif [[ "$scheme" == "https" ]]; then
-    port="443"
-  else
-    port="80"
-  fi
-  printf '%s|%s|%s|%s\n' "$scheme" "$host" "$port" "$authority"
-}
+# __HTTP_URL_PARTS__
 
 resolve_redirect_url() {
   local current="$1" location="$2" parts scheme authority base path dir
@@ -397,49 +367,7 @@ resolve_redirect_url() {
   esac
 }
 
-download_redirect_allowed() {
-  local original="$1" current="$2" next="$3" original_parts current_parts next_parts
-  local original_host current_scheme current_port next_scheme next_host next_port
-  original_parts="$(http_url_parts "$original")" || return 1
-  current_parts="$(http_url_parts "$current")" || return 1
-  next_parts="$(http_url_parts "$next")" || return 1
-  IFS='|' read -r _ original_host _ _ <<<"$original_parts"
-  IFS='|' read -r current_scheme _ current_port _ <<<"$current_parts"
-  IFS='|' read -r next_scheme next_host next_port _ <<<"$next_parts"
-  [[ "$next_host" == "$original_host" ]] || return 1
-  if [[ "$next_scheme" == "$current_scheme" ]]; then
-    [[ "$next_port" == "$current_port" ]]
-    return
-  fi
-  [[ "$current_scheme" == "http" && "$next_scheme" == "https" ]]
-}
-
-download_with_curl() {
-  local original="$1" current="$1" out="$2" secret="$3" meta status next redirects=0
-  while true; do
-    if ! meta="$(curl --proto "=http,https" --tlsv1.2 -f --retry 3 --connect-timeout 10 --max-time 300 \
-      -H "X-Node-Secret: ${secret}" -o "$out" -w $'%{http_code}\n%{redirect_url}' "$current")"; then
-      return 1
-    fi
-    status="${meta%%$'\n'*}"
-    next="${meta#*$'\n'}"
-    [[ "$status" =~ ^2[0-9][0-9]$ ]] && return 0
-    case "$status" in
-      301|302|303|307|308) ;;
-      *) return 1 ;;
-    esac
-    if ((redirects >= 5)); then
-      msg redirect_limit >&2
-      return 1
-    fi
-    if ! download_redirect_allowed "$original" "$current" "$next"; then
-      msg unsafe_redirect "$next" >&2
-      return 1
-    fi
-    current="$next"
-    redirects=$((redirects + 1))
-  done
-}
+# __CURL_DOWNLOAD__
 
 download_with_wget() {
   local original="$1" current="$1" out="$2" secret="$3" headers status location next redirects=0

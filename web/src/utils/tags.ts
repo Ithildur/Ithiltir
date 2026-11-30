@@ -1,4 +1,4 @@
-const uniqueTags = (items: string[]): string[] => {
+export const normalizeTags = (items: string[]): string[] => {
   const seen = new Set<string>();
   const out: string[] = [];
   items.forEach((item) => {
@@ -9,5 +9,3 @@ const uniqueTags = (items: string[]): string[] => {
   });
   return out;
 };
-
-export const normalizeTags = (tags: string[]): string[] => uniqueTags(tags);

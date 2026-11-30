@@ -130,7 +130,7 @@ func (h *handler) historyHandler(w http.ResponseWriter, r *http.Request) {
 var errHistoryGuestForbidden = errors.New("history guest access denied")
 
 func (h *handler) canReadHistory(ctx context.Context, r *http.Request, serverID int64) (bool, error) {
-	if h.isAuthorized(r) {
+	if routes.Authenticated(r.Context()) {
 		exists, err := infra.WithPGReadTimeout(ctx, func(c context.Context) (bool, error) {
 			return h.node.NodeExists(c, serverID)
 		})
@@ -150,10 +150,6 @@ func (h *handler) canReadHistory(ctx context.Context, r *http.Request, serverID 
 		return false, nil
 	}
 	return h.isGuestVisible(ctx, serverID)
-}
-
-func (h *handler) isAuthorized(r *http.Request) bool {
-	return routes.Authenticated(r.Context())
 }
 
 func (h *handler) isGuestVisible(ctx context.Context, serverID int64) (bool, error) {

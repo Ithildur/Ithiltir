@@ -19,9 +19,6 @@ type TrafficDaily struct {
 }
 
 func (s *Store) TrafficDaily(ctx context.Context, q TrafficQuery) ([]TrafficDaily, error) {
-	if s == nil || s.db == nil {
-		return nil, fmt.Errorf("store: db is nil")
-	}
 	q, err := normalizeTrafficQuery(q)
 	if err != nil {
 		return nil, err

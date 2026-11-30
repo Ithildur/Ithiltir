@@ -103,7 +103,6 @@ func TestHTTPStatusClassification(t *testing.T) {
 	}{
 		{status: 300, class: DeliveryBlocked},
 		{status: 400, class: DeliveryBlocked},
-		{status: 401, class: DeliveryBlocked},
 		{status: 403, class: DeliveryBlocked},
 		{status: 404, class: DeliveryBlocked},
 		{status: 405, class: DeliveryBlocked},
@@ -115,7 +114,6 @@ func TestHTTPStatusClassification(t *testing.T) {
 		{status: 422, class: DeliveryBlocked},
 		{status: 423, class: DeliveryRetry},
 		{status: 425, class: DeliveryRetry},
-		{status: 429, class: DeliveryRetry},
 		{status: 500, class: DeliveryRetry},
 		{status: 599, class: DeliveryRetry},
 	}

@@ -4,20 +4,18 @@ import { fetchStatisticsAccess } from '@lib/statisticsApi';
 import { isCanceledRequestError } from '@utils/errors';
 
 type StatisticsAccessLoad =
-  | { status: 'idle'; access: null; error: null; requestId: null; fetchedAt: null }
+  | { status: 'idle'; access: null; error: null; fetchedAt: null }
   | {
       status: 'loading';
       access: StatisticsAccess | null;
       error: null;
-      requestId: number;
       fetchedAt: number | null;
     }
-  | { status: 'ready'; access: StatisticsAccess; error: null; requestId: null; fetchedAt: number }
+  | { status: 'ready'; access: StatisticsAccess; error: null; fetchedAt: number }
   | {
       status: 'error';
       access: StatisticsAccess | null;
       error: unknown;
-      requestId: null;
       fetchedAt: number | null;
     };
 
@@ -29,23 +27,13 @@ const initialStatisticsAccessLoad: StatisticsAccessLoad = {
   status: 'idle',
   access: null,
   error: null,
-  requestId: null,
   fetchedAt: null,
 };
-
-const loadingLoad = (current: StatisticsAccessLoad, requestId: number): StatisticsAccessLoad => ({
-  status: 'loading',
-  access: current.access,
-  error: null,
-  requestId,
-  fetchedAt: current.fetchedAt,
-});
 
 const readyLoad = (access: StatisticsAccess, fetchedAt: number): StatisticsAccessLoad => ({
   status: 'ready',
   access,
   error: null,
-  requestId: null,
   fetchedAt,
 });
 
@@ -58,7 +46,6 @@ const errorLoad = (current: StatisticsAccessLoad, error: unknown): StatisticsAcc
   status: 'error',
   access: current.access,
   error,
-  requestId: null,
   fetchedAt: current.fetchedAt,
 });
 
@@ -66,69 +53,45 @@ export const useStatisticsAccessStore = create<StatisticsAccessState>()(() => ({
   load: initialStatisticsAccessLoad,
 }));
 
-const startStatisticsAccessLoad = (requestId: number): void => {
-  const current = useStatisticsAccessStore.getState().load;
-  useStatisticsAccessStore.setState({
-    load: loadingLoad(current, requestId),
-  });
-};
-
-const setStatisticsAccess = (
+const finishLoad = (
   requestId: number,
-  access: StatisticsAccess,
-  fetchedAt: number,
+  settle: (current: StatisticsAccessLoad) => StatisticsAccessLoad,
 ): void => {
-  if (useStatisticsAccessStore.getState().load.requestId !== requestId) return;
-  useStatisticsAccessStore.setState({
-    load: readyLoad(access, fetchedAt),
-  });
+  if (inFlight?.id !== requestId) return;
+  // A settings write can publish newer permissions while the GET is still pending.
+  useStatisticsAccessStore.setState((state) =>
+    state.load.status === 'loading' ? { load: settle(state.load) } : state,
+  );
 };
 
-const setStatisticsAccessError = (requestId: number, error: unknown): void => {
-  const current = useStatisticsAccessStore.getState().load;
-  if (current.requestId !== requestId) return;
-  useStatisticsAccessStore.setState({
-    load: errorLoad(current, error),
-  });
-};
-
-const cancelStatisticsAccessLoad = (requestId: number): void => {
-  const current = useStatisticsAccessStore.getState().load;
-  if (current.requestId !== requestId) return;
-  useStatisticsAccessStore.setState({ load: cachedLoad(current) });
-};
-
-const updateStatisticsAccessCache = (patch: Partial<StatisticsAccess>): StatisticsAccess | null => {
+const updateStatisticsAccessCache = (patch: Partial<StatisticsAccess>): void => {
   const access = useStatisticsAccessStore.getState().load.access;
-  if (!access) return null;
-  const nextAccess = { ...access, ...patch };
+  if (!access) return;
   useStatisticsAccessStore.setState({
-    load: readyLoad(nextAccess, Date.now()),
+    load: readyLoad({ ...access, ...patch }, Date.now()),
   });
-  return nextAccess;
 };
 
 export const cacheHistoryGuestAccess = (
   mode: StatisticsAccess['history_guest_access_mode'],
-): StatisticsAccess | null =>
+): void =>
   updateStatisticsAccessCache({
     history_guest_access_mode: mode,
   });
 
 export const cacheTrafficGuestAccess = (
   mode: StatisticsAccess['traffic_guest_access_mode'],
-): StatisticsAccess | null =>
+): void =>
   updateStatisticsAccessCache({
     traffic_guest_access_mode: mode,
   });
 
-export const cachePVEGuestAccess = (visible: boolean): StatisticsAccess | null =>
+export const cachePVEGuestAccess = (visible: boolean): void =>
   updateStatisticsAccessCache({ pve_guest_visible: visible });
 
 export const resetStatisticsAccessStore = (): void => {
   inFlight?.controller.abort();
   inFlight = null;
-  nextRequestId += 1;
   useStatisticsAccessStore.setState({ load: initialStatisticsAccessLoad });
 };
 
@@ -176,14 +139,12 @@ const withAbortSignal = <T>(promise: Promise<T>, signal?: AbortSignal): Promise<
 const runRequest = async (requestId: number, signal: AbortSignal): Promise<StatisticsAccess> => {
   try {
     const next = await fetchStatisticsAccess({ signal });
-    setStatisticsAccess(requestId, next, Date.now());
+    finishLoad(requestId, () => readyLoad(next, Date.now()));
     return next;
   } catch (error) {
-    if (isCanceledRequestError(error)) {
-      cancelStatisticsAccessLoad(requestId);
-    } else {
-      setStatisticsAccessError(requestId, error);
-    }
+    finishLoad(requestId, (current) =>
+      isCanceledRequestError(error) ? cachedLoad(current) : errorLoad(current, error),
+    );
     throw error;
   } finally {
     if (inFlight?.id === requestId) {
@@ -204,7 +165,9 @@ export const refreshStatisticsAccess = async (
 
   const requestId = ++nextRequestId;
   const controller = new AbortController();
-  startStatisticsAccessLoad(requestId);
+  useStatisticsAccessStore.setState(({ load }) => ({
+    load: { ...load, status: 'loading', error: null },
+  }));
   const promise = runRequest(requestId, controller.signal);
 
   inFlight = { id: requestId, controller, promise };
@@ -212,17 +175,11 @@ export const refreshStatisticsAccess = async (
 };
 
 export const ensureStatisticsAccess = async (
-  params: { maxAgeMs?: number; signal?: AbortSignal } = {},
+  params: { signal?: AbortSignal } = {},
 ): Promise<StatisticsAccess> => {
   const { load } = useStatisticsAccessStore.getState();
-  if (load.status === 'ready') {
-    const maxAgeMs = params.maxAgeMs ?? accessCacheTtlMs;
-    if (Date.now() - load.fetchedAt <= maxAgeMs) {
-      return load.access;
-    }
+  if (load.status === 'ready' && Date.now() - load.fetchedAt <= accessCacheTtlMs) {
+    return load.access;
   }
-  if (load.status === 'loading' && inFlight?.id === load.requestId) {
-    return withAbortSignal(inFlight.promise, params.signal);
-  }
-  return refreshStatisticsAccess({ signal: params.signal });
+  return refreshStatisticsAccess(params);
 };

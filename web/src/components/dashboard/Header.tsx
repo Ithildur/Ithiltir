@@ -3,11 +3,11 @@ import { createPortal } from 'react-dom';
 import UserRound from 'lucide-react/dist/esm/icons/user-round';
 import LogOut from 'lucide-react/dist/esm/icons/log-out';
 import Search from 'lucide-react/dist/esm/icons/search';
-import SlidersHorizontal from 'lucide-react/dist/esm/icons/sliders-horizontal';
 import UserCog from 'lucide-react/dist/esm/icons/user-cog';
 import X from 'lucide-react/dist/esm/icons/x';
 import { Link } from 'react-router';
 import BrandLogo from '@components/BrandLogo';
+import MobilePreferencesMenu from '@components/MobilePreferencesMenu';
 import { useI18n } from '@i18n';
 import Button from '@components/ui/Button';
 import SearchInput from '@components/ui/SearchInput';
@@ -27,8 +27,6 @@ const Header: React.FC<Props> = ({ searchTerm, setSearchTerm }) => {
   );
   const brand = useSiteBrandStore((state) => state.brand);
   const [isMobileSearchOpen, setIsMobileSearchOpen] = React.useState(false);
-  const [isPreferencesOpen, setIsPreferencesOpen] = React.useState(false);
-  const preferencesRef = React.useRef<HTMLDivElement>(null);
   const desktopSearchInputRef = React.useRef<HTMLInputElement>(null);
   const mobileSearchDialogRef = React.useRef<HTMLDivElement>(null);
   const mobileSearchInputRef = React.useRef<HTMLInputElement>(null);
@@ -69,17 +67,6 @@ const Header: React.FC<Props> = ({ searchTerm, setSearchTerm }) => {
     return () => desktop.removeEventListener('change', closeAtDesktop);
   }, [isMobileSearchOpen]);
 
-  React.useEffect(() => {
-    if (!isPreferencesOpen) return;
-    const closeOnOutside = (event: MouseEvent) => {
-      if (preferencesRef.current && !preferencesRef.current.contains(event.target as Node)) {
-        setIsPreferencesOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', closeOnOutside);
-    return () => document.removeEventListener('mousedown', closeOnOutside);
-  }, [isPreferencesOpen]);
-
   return (
     <header className="sticky top-0 z-40 backdrop-blur-md bg-(--theme-surface-control) dark:bg-(--theme-bg-inset)/90 border-b border-(--theme-border-subtle) dark:border-(--theme-border-default)">
       <div className="mx-auto flex h-16 max-w-410 items-center justify-between px-4 sm:px-6 lg:px-8">
@@ -116,54 +103,7 @@ const Header: React.FC<Props> = ({ searchTerm, setSearchTerm }) => {
             icon={Search}
           />
 
-          <div className="relative group md:hidden" ref={preferencesRef}>
-            <Button
-              type="button"
-              onClick={() => setIsPreferencesOpen((prev) => !prev)}
-              variant="icon"
-              aria-label={t('theme')}
-              icon={SlidersHorizontal}
-            />
-            {isPreferencesOpen && (
-              <div
-                className="menu-pop menu-pop-top-right menu-pop-anim"
-                role="dialog"
-                aria-label={t('settings')}
-              >
-                <div className="menu-head">
-                  <span className="text-sm font-bold text-(--theme-fg-default)">
-                    {t('settings')}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setIsPreferencesOpen(false)}
-                    className="icon-ghost"
-                    aria-label={t('common_close')}
-                    title={t('common_close')}
-                  >
-                    <X size={16} strokeWidth={2.5} />
-                  </button>
-                </div>
-                <div className="p-2">
-                  <button
-                    type="button"
-                    onClick={() => setLang((l) => (l === 'zh' ? 'en' : 'zh'))}
-                    className="menu-item menu-item-hover"
-                  >
-                    {t('admin_change_lang')}: {lang === 'zh' ? t('language_zh') : t('language_en')}
-                  </button>
-                  <ThemeToggle
-                    size="md"
-                    variant="plain"
-                    showLabel
-                    labelMode="action"
-                    actionLabel={t('admin_change_theme')}
-                    className="menu-item menu-item-hover justify-start"
-                  />
-                </div>
-              </div>
-            )}
-          </div>
+          <MobilePreferencesMenu />
 
           <div className="hidden md:flex items-center gap-3">
             <button

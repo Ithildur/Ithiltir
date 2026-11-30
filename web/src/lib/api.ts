@@ -92,12 +92,9 @@ type ApiRequestOptions = Omit<RequestInit, 'credentials'> & {
   timeoutMs?: number;
 };
 
-const buildUrl = (path: string): string => {
-  const normalized = path.startsWith('/') ? path : `/${path}`;
-  return `${API_BASE}${normalized}`;
-};
-
 const normalizePath = (path: string): string => (path.startsWith('/') ? path : `/${path}`);
+
+const buildUrl = (path: string): string => `${API_BASE}${normalizePath(path)}`;
 
 const shouldInjectCsrfHeader = (path: string): boolean => {
   const normalized = normalizePath(path);
@@ -256,18 +253,7 @@ export const refreshSession = async (
   return promise;
 };
 
-const shouldAttemptRefresh = (path: string, session: ApiAuthSession): boolean => {
-  const normalized = normalizePath(path);
-  if (
-    normalized === '/auth/login' ||
-    normalized === '/auth/refresh' ||
-    normalized === '/auth/logout'
-  )
-    return false;
-  return Boolean(session.getState().accessToken);
-};
-
-const shouldAttachAuthHeader = (path: string): boolean => {
+const usesBearer = (path: string): boolean => {
   const normalized = normalizePath(path);
   return (
     normalized !== '/auth/login' && normalized !== '/auth/refresh' && normalized !== '/auth/logout'
@@ -277,9 +263,8 @@ const shouldAttachAuthHeader = (path: string): boolean => {
 type ApiResponseType = NonNullable<ApiRequestOptions['responseType']>;
 
 interface ApiAuthContext {
-  shouldUseAuth: boolean;
-  session: ApiAuthSession | null;
-  generation?: number;
+  session: ApiAuthSession;
+  generation: number;
 }
 
 interface ApiRequestContext {
@@ -296,24 +281,14 @@ const resolveAuthContext = (
   path: string,
   method: string,
   authMode: NonNullable<ApiRequestOptions['auth']>,
-): ApiAuthContext => {
-  const shouldUseAuth = authMode === 'auto';
-  const session =
-    shouldUseAuth && needsBoundAuthSession(path, method)
-      ? requireAuthSession()
-      : shouldUseAuth
-        ? authSession
-        : null;
-
-  return {
-    shouldUseAuth,
-    session,
-    generation: session?.currentGeneration(),
-  };
+): ApiAuthContext | null => {
+  if (authMode !== 'auto') return null;
+  const session = needsBoundAuthSession(path, method) ? requireAuthSession() : authSession;
+  return session ? { session, generation: session.currentGeneration() } : null;
 };
 
-const assertAuthContextCurrent = ({ session, generation }: ApiAuthContext): void => {
-  if (session && generation !== undefined && !session.isGenerationCurrent(generation)) {
+const assertAuthContextCurrent = (auth: ApiAuthContext | null): void => {
+  if (auth && !auth.session.isGenerationCurrent(auth.generation)) {
     throw new ApiAuthStaleError();
   }
 };
@@ -334,7 +309,7 @@ const sendApiRequest = ({
     headers.set('Content-Type', 'application/json');
   }
 
-  if (session && shouldAttachAuthHeader(path)) {
+  if (session && usesBearer(path)) {
     const { accessToken } = session.getState();
     if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
   }
@@ -445,6 +420,7 @@ export async function apiFetch<T = unknown>(
   const method = String(requestInit.method ?? 'GET').toUpperCase();
   const authMode = auth ?? 'auto';
   const authContext = resolveAuthContext(path, method, authMode);
+  const session = authContext?.session ?? null;
   const timeout = withRequestTimeout(signal, timeoutMs);
   const requestContext: ApiRequestContext = {
     path,
@@ -453,7 +429,7 @@ export async function apiFetch<T = unknown>(
     headersInit,
     body,
     requestInit: { ...requestInit, signal: timeout.signal },
-    session: authContext.session,
+    session,
   };
 
   try {
@@ -462,13 +438,11 @@ export async function apiFetch<T = unknown>(
 
     const shouldRetryOn401 = retryOn401 ?? true;
     if (
-      authContext.shouldUseAuth &&
       shouldRetryOn401 &&
       response.status === 401 &&
-      authContext.session &&
-      authContext.generation !== undefined &&
-      authContext.session.isGenerationCurrent(authContext.generation) &&
-      shouldAttemptRefresh(path, authContext.session)
+      session &&
+      usesBearer(path) &&
+      session.getState().accessToken
     ) {
       await refreshSession('retry401');
       assertAuthContextCurrent(authContext);

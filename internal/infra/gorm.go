@@ -30,22 +30,9 @@ func NewGORMTimescale(ctx context.Context, cfg config.DatabaseConfig) (*gorm.DB,
 		return nil, fmt.Errorf("gorm requires postgres driver, got %s", cfg.Driver)
 	}
 
-	if d, specified, err := cfg.EffectiveConnMaxLifetime(); err != nil {
+	lifetime, _, err := cfg.EffectiveConnMaxLifetime()
+	if err != nil {
 		return nil, fmt.Errorf("parse database.conn_max_lifetime: %w", err)
-	} else if specified {
-		return kitgorm.Connect(ctx, kitgorm.Config{
-			Host:                 cfg.Host,
-			Port:                 cfg.Port,
-			User:                 cfg.User,
-			Password:             cfg.Password,
-			Database:             cfg.Name,
-			SSLMode:              cfg.SSLMode,
-			MaxOpenConns:         cfg.MaxOpenConns,
-			MaxIdleConns:         cfg.MaxIdleConns,
-			ConnMaxLifetime:      d,
-			PreferSimpleProtocol: true,
-			Logger:               newGormLogger(),
-		})
 	}
 	return kitgorm.Connect(ctx, kitgorm.Config{
 		Host:                 cfg.Host,
@@ -56,6 +43,7 @@ func NewGORMTimescale(ctx context.Context, cfg config.DatabaseConfig) (*gorm.DB,
 		SSLMode:              cfg.SSLMode,
 		MaxOpenConns:         cfg.MaxOpenConns,
 		MaxIdleConns:         cfg.MaxIdleConns,
+		ConnMaxLifetime:      lifetime,
 		PreferSimpleProtocol: true,
 		Logger:               newGormLogger(),
 	})

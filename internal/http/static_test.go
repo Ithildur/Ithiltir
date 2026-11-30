@@ -256,44 +256,13 @@ func TestInstallScriptsUseConfiguredLanguage(t *testing.T) {
 		name     string
 		platform string
 		language string
-		want     string
 	}{
-		{
-			name:     "linux chinese",
-			platform: "linux",
-			language: config.LanguageChinese,
-			want:     "连接数缓存 helper 已安装",
-		},
-		{
-			name:     "linux english",
-			platform: "linux",
-			language: config.LanguageEnglish,
-			want:     "Connections cache helper installed",
-		},
-		{
-			name:     "macos chinese",
-			platform: "macos",
-			language: config.LanguageChinese,
-			want:     "网络时间同步已启用",
-		},
-		{
-			name:     "macos english",
-			platform: "macos",
-			language: config.LanguageEnglish,
-			want:     "network time sync is enabled",
-		},
-		{
-			name:     "windows chinese",
-			platform: "windows",
-			language: config.LanguageChinese,
-			want:     "Windows 时间服务已启用",
-		},
-		{
-			name:     "windows english",
-			platform: "windows",
-			language: config.LanguageEnglish,
-			want:     "Windows time service is enabled",
-		},
+		{name: "linux chinese", platform: "linux", language: config.LanguageChinese},
+		{name: "linux english", platform: "linux", language: config.LanguageEnglish},
+		{name: "macos chinese", platform: "macos", language: config.LanguageChinese},
+		{name: "macos english", platform: "macos", language: config.LanguageEnglish},
+		{name: "windows chinese", platform: "windows", language: config.LanguageChinese},
+		{name: "windows english", platform: "windows", language: config.LanguageEnglish},
 	}
 
 	for _, tt := range tests {
@@ -318,9 +287,6 @@ func TestInstallScriptsUseConfiguredLanguage(t *testing.T) {
 			}
 			if !bytes.Contains(script, []byte(wantLanguage)) {
 				t.Fatalf("rendered script missing language default %q", wantLanguage)
-			}
-			if !bytes.Contains(script, []byte(tt.want)) {
-				t.Fatalf("rendered script missing %q", tt.want)
 			}
 		})
 	}

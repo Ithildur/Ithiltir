@@ -92,13 +92,6 @@ func (s *Store) CreateRule(ctx context.Context, rule *model.AlertRule) error {
 }
 
 func (s *Store) PatchRule(ctx context.Context, id int64, patch AlertRulePatch) error {
-	if !patch.HasUpdates() {
-		return nil
-	}
-	return s.patchRule(ctx, id, patch)
-}
-
-func (s *Store) patchRule(ctx context.Context, id int64, patch AlertRulePatch) error {
 	return s.WithTx(ctx, func(tx *Store) error {
 		current, err := tx.lockRule(ctx, id)
 		if err != nil {
@@ -112,9 +105,6 @@ func (s *Store) patchRule(ctx context.Context, id int64, patch AlertRulePatch) e
 			return err
 		}
 		updates := updatesFromPatch(normalized, patch)
-		if len(updates) == 0 {
-			return nil
-		}
 
 		nextGeneration := current.Generation
 		reason := ""
@@ -202,9 +192,6 @@ func changeKey(ruleID, generation int64) string {
 }
 
 func needsGeneration(current *model.AlertRule, updates map[string]any) bool {
-	if current == nil {
-		return false
-	}
 	if enabled, ok := updates["enabled"].(bool); ok && enabled != current.Enabled {
 		return true
 	}
@@ -233,9 +220,6 @@ func needsGeneration(current *model.AlertRule, updates map[string]any) bool {
 }
 
 func reasonFor(current *model.AlertRule, updates map[string]any) string {
-	if current == nil {
-		return ""
-	}
 	if enabled, ok := updates["enabled"].(bool); ok && current.Enabled && !enabled {
 		return "rule_disabled"
 	}
@@ -271,9 +255,6 @@ func (p AlertRulePatch) HasUpdates() bool {
 }
 
 func applyPatch(rule *model.AlertRule, patch AlertRulePatch) {
-	if rule == nil {
-		return
-	}
 	if patch.Name != nil {
 		rule.Name = *patch.Name
 	}

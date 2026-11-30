@@ -19,7 +19,6 @@ interface Props {
 
 const AdminMobileMenu: React.FC<Props> = ({ isOpen, tabs, activeTab, onTabChange, onClose }) => {
   const { lang, setLang, t } = useI18n();
-  const visibleTabs = React.useMemo(() => tabs.filter((tab) => !tab.hidden), [tabs]);
   const titleId = React.useId();
   const menuRef = React.useRef<HTMLDivElement>(null);
   const lastActiveRef = React.useRef<HTMLElement | null>(null);
@@ -110,7 +109,7 @@ const AdminMobileMenu: React.FC<Props> = ({ isOpen, tabs, activeTab, onTabChange
           </button>
         </div>
         <div className="p-4 pt-8 space-y-1 flex-1 overflow-y-auto">
-          {visibleTabs.map((tab) => (
+          {tabs.map((tab) => (
             <SidebarItem
               key={tab.key}
               icon={tab.icon}

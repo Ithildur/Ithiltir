@@ -19,6 +19,12 @@ const (
 //go:embed installscript/linux/install_node.sh installscript/macos/install_node.sh installscript/windows/install_node.ps1
 var installScriptTemplates embed.FS
 
+//go:embed installscript/http_url_parts.sh
+var httpURLParts string
+
+//go:embed installscript/curl_download.sh
+var curlDownload string
+
 func renderInstallScript(cfg *config.Config, platform string) ([]byte, error) {
 	if cfg == nil {
 		return nil, fmt.Errorf("config is nil")
@@ -66,7 +72,8 @@ func publicDownloadPath(basePath, platform string) string {
 }
 
 func renderTemplate(tpl, scheme, host, dlPath, language string) string {
-	out := tpl
+	out := strings.ReplaceAll(tpl, "# __HTTP_URL_PARTS__\n", httpURLParts)
+	out = strings.ReplaceAll(out, "# __CURL_DOWNLOAD__\n", curlDownload)
 	out = strings.ReplaceAll(out, downloadSchemeToken, scheme)
 	out = strings.ReplaceAll(out, downloadHostToken, host)
 	out = strings.ReplaceAll(out, downloadPathToken, dlPath)

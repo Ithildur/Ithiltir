@@ -98,14 +98,25 @@ const (
 
 func DecodeConfig(typ model.NotifyType, raw json.RawMessage) (any, error) {
 	switch typ {
-	case model.NotifyTypeTelegram:
-		return decodeTelegram(raw)
-	case model.NotifyTypeEmail:
-		return decodeEmail(raw)
-	case model.NotifyTypeWebhook:
-		return decodeWebhook(raw)
+	case model.NotifyTypeTelegram, model.NotifyTypeEmail, model.NotifyTypeWebhook:
 	default:
 		return nil, unsupportedTypeError(typ)
+	}
+	fields, err := decodeObject(raw)
+	if err != nil {
+		return nil, err
+	}
+	return decodeFields(typ, fields)
+}
+
+func decodeFields(typ model.NotifyType, fields rawConfig) (any, error) {
+	switch typ {
+	case model.NotifyTypeTelegram:
+		return decodeTelegram(fields)
+	case model.NotifyTypeEmail:
+		return decodeEmail(fields)
+	default:
+		return decodeWebhook(fields)
 	}
 }
 
@@ -175,87 +186,58 @@ func NormalizeConfigForUpdate(typ model.NotifyType, raw json.RawMessage, prevTyp
 	}
 	inheritLanguageIfMissing(fields, previous)
 
-	switch typ {
-	case model.NotifyTypeTelegram:
-		return normalizeTelegramForUpdate(fields, previous)
-	case model.NotifyTypeEmail:
-		if cfg, ok := previous.(EmailConfig); ok {
-			inheritStringIfEmpty(fields, "password", cfg.Password)
+	if typ == model.NotifyTypeTelegram {
+		mode, err := readTelegramMode(fields)
+		if err != nil {
+			return nil, err
 		}
-	case model.NotifyTypeWebhook:
-		if cfg, ok := previous.(WebhookConfig); ok {
+		switch cfg := previous.(type) {
+		case TelegramBotConfig:
+			if mode == TelegramModeBot {
+				inheritStringIfEmpty(fields, "bot_token", cfg.BotToken)
+			}
+		case TelegramMTProtoConfig:
+			if mode == TelegramModeMTProto {
+				inheritStringIfEmpty(fields, "api_hash", cfg.APIHash)
+			}
+		}
+	} else {
+		switch cfg := previous.(type) {
+		case EmailConfig:
+			inheritStringIfEmpty(fields, "password", cfg.Password)
+		case WebhookConfig:
 			inheritStringIfEmpty(fields, "secret", cfg.Secret)
 		}
-	default:
-		return NormalizeConfig(typ, raw)
 	}
 
-	return normalizeFields(typ, fields)
+	// The size limit also applies after server-side inheritance.
+	merged, err := json.Marshal(fields)
+	if err != nil {
+		return nil, err
+	}
+	if len(merged) > maxNotifyConfigBytes {
+		return nil, fmt.Errorf("config is too large")
+	}
+	next, err := decodeFields(typ, fields)
+	if err != nil {
+		return nil, err
+	}
+	if cfg, ok := next.(TelegramMTProtoConfig); ok {
+		if old, ok := previous.(TelegramMTProtoConfig); ok && sameMTProtoLogin(old, cfg) {
+			if cfg.Session == "" {
+				cfg.Session = old.Session
+			}
+			if cfg.Username == "" {
+				cfg.Username = old.Username
+			}
+			next = cfg
+		}
+	}
+	return marshalConfig(next)
 }
 
 func marshalConfig(cfg any) (json.RawMessage, error) {
 	payload, err := json.Marshal(cfg)
-	if err != nil {
-		return nil, err
-	}
-	return payload, nil
-}
-
-func normalizeTelegramForUpdate(fields rawConfig, previous any) (json.RawMessage, error) {
-	mode, err := readTelegramMode(fields)
-	if err != nil {
-		return nil, err
-	}
-
-	switch mode {
-	case TelegramModeBot:
-		if cfg, ok := previous.(TelegramBotConfig); ok {
-			inheritStringIfEmpty(fields, "bot_token", cfg.BotToken)
-		}
-		return normalizeFields(model.NotifyTypeTelegram, fields)
-	case TelegramModeMTProto:
-		previousCfg, ok := previous.(TelegramMTProtoConfig)
-		if !ok {
-			return normalizeFields(model.NotifyTypeTelegram, fields)
-		}
-
-		inheritStringIfEmpty(fields, "api_hash", previousCfg.APIHash)
-		nextRaw, err := marshalRawConfig(fields)
-		if err != nil {
-			return nil, err
-		}
-		nextAny, err := DecodeConfig(model.NotifyTypeTelegram, nextRaw)
-		if err != nil {
-			return nil, err
-		}
-		nextCfg, ok := nextAny.(TelegramMTProtoConfig)
-		if !ok {
-			return marshalConfig(nextAny)
-		}
-		if sameMTProtoLogin(previousCfg, nextCfg) {
-			if nextCfg.Session == "" {
-				nextCfg.Session = previousCfg.Session
-			}
-			if nextCfg.Username == "" {
-				nextCfg.Username = previousCfg.Username
-			}
-		}
-		return marshalConfig(nextCfg)
-	default:
-		return nil, ErrInvalidConfig
-	}
-}
-
-func normalizeFields(typ model.NotifyType, fields rawConfig) (json.RawMessage, error) {
-	raw, err := marshalRawConfig(fields)
-	if err != nil {
-		return nil, err
-	}
-	return NormalizeConfig(typ, raw)
-}
-
-func marshalRawConfig(fields rawConfig) (json.RawMessage, error) {
-	payload, err := json.Marshal(fields)
 	if err != nil {
 		return nil, err
 	}
@@ -292,15 +274,11 @@ func emptyStringField(fields rawConfig, key string) bool {
 	if !ok {
 		return true
 	}
-	value, ok, err := readRawString(raw, key)
-	return err == nil && ok && value == ""
+	value, err := unmarshalString(raw, key)
+	return err == nil && value == ""
 }
 
-func decodeTelegram(raw json.RawMessage) (any, error) {
-	fields, err := decodeObject(raw)
-	if err != nil {
-		return nil, err
-	}
+func decodeTelegram(fields rawConfig) (any, error) {
 	mode, err := readTelegramMode(fields)
 	if err != nil {
 		return nil, err
@@ -393,11 +371,7 @@ func decodeTelegram(raw json.RawMessage) (any, error) {
 	}
 }
 
-func decodeEmail(raw json.RawMessage) (EmailConfig, error) {
-	fields, err := decodeObject(raw)
-	if err != nil {
-		return EmailConfig{}, err
-	}
+func decodeEmail(fields rawConfig) (EmailConfig, error) {
 	if err := rejectUnknownFields(fields, "language", "smtp_host", "smtp_port", "username", "password", "from", "to", "use_tls"); err != nil {
 		return EmailConfig{}, err
 	}
@@ -474,11 +448,7 @@ func decodeEmail(raw json.RawMessage) (EmailConfig, error) {
 	}, nil
 }
 
-func decodeWebhook(raw json.RawMessage) (WebhookConfig, error) {
-	fields, err := decodeObject(raw)
-	if err != nil {
-		return WebhookConfig{}, err
-	}
+func decodeWebhook(fields rawConfig) (WebhookConfig, error) {
 	if err := rejectUnknownFields(fields, "language", "url", "secret"); err != nil {
 		return WebhookConfig{}, err
 	}
@@ -625,14 +595,7 @@ func readRawStringRequired(fields rawConfig, key string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("%s is required", key)
 	}
-	value, ok, err := readRawString(raw, key)
-	if err != nil {
-		return "", err
-	}
-	if !ok {
-		return "", fmt.Errorf("%s must be string", key)
-	}
-	return value, nil
+	return unmarshalString(raw, key)
 }
 
 func readRawStringNonEmpty(fields rawConfig, key string) (string, error) {
@@ -656,8 +619,7 @@ func readOptionalRawString(fields rawConfig, key string) (string, error) {
 	if !ok {
 		return "", nil
 	}
-	value, _, err := readRawString(raw, key)
-	return value, err
+	return unmarshalString(raw, key)
 }
 
 func readStringField(fields rawConfig, key string) (string, bool, error) {
@@ -677,9 +639,7 @@ func readStringOrInt(fields rawConfig, key string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("%s is required", key)
 	}
-	if value, ok, err := readTrimmedString(raw, key); err != nil {
-		return "", err
-	} else if ok {
+	if value, ok := readTrimmedString(raw); ok {
 		if value == "" {
 			return "", fmt.Errorf("%s cannot be empty", key)
 		}
@@ -748,9 +708,7 @@ func readStringList(fields rawConfig, key string) ([]string, error) {
 	if !ok {
 		return nil, fmt.Errorf("%s is required", key)
 	}
-	if value, ok, err := readTrimmedString(raw, key); err != nil {
-		return nil, err
-	} else if ok {
+	if value, ok := readTrimmedString(raw); ok {
 		if value == "" {
 			return nil, fmt.Errorf("%s cannot be empty", key)
 		}
@@ -775,12 +733,12 @@ func readStringList(fields rawConfig, key string) ([]string, error) {
 	return out, nil
 }
 
-func readTrimmedString(raw json.RawMessage, _ string) (string, bool, error) {
+func readTrimmedString(raw json.RawMessage) (string, bool) {
 	var value string
 	if err := json.Unmarshal(raw, &value); err != nil {
-		return "", false, nil
+		return "", false
 	}
-	return strings.TrimSpace(value), true, nil
+	return strings.TrimSpace(value), true
 }
 
 func unmarshalString(raw json.RawMessage, key string) (string, error) {
@@ -806,17 +764,6 @@ func readInteger(raw json.RawMessage, key string) (int64, bool, error) {
 		return 0, true, fmt.Errorf("%s must be integer", key)
 	}
 	return n, true, nil
-}
-
-func readRawString(raw json.RawMessage, key string) (string, bool, error) {
-	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-		return "", false, fmt.Errorf("%s must be string", key)
-	}
-	var value string
-	if err := json.Unmarshal(raw, &value); err != nil {
-		return "", false, fmt.Errorf("%s must be string", key)
-	}
-	return value, true, nil
 }
 
 func rejectUnknownFields(fields rawConfig, allowed ...string) error {

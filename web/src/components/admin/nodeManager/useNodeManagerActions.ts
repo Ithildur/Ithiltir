@@ -102,8 +102,7 @@ export const useNodeManagerActions = ({
       if (!ok) return;
 
       try {
-        const didRename = await renameAdminNode(node.id, trimmed);
-        if (!didRename) return;
+        await renameAdminNode(node.id, trimmed);
         pushTopBanner(t('admin_node_name_updated'), { tone: 'info' });
       } catch (error) {
         apiError(error, t('admin_update_node_name_failed'));
@@ -189,8 +188,7 @@ export const useNodeManagerActions = ({
       });
       if (!ok || !token) return;
       try {
-        const didRemove = await removeAdminNode(node.id);
-        if (!didRemove) return;
+        await removeAdminNode(node.id);
         pushTopBanner(t('admin_node_deleted'), { tone: 'info' });
       } catch (error) {
         apiError(error, t('admin_delete_node_failed'));

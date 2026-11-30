@@ -3,14 +3,19 @@ package channels
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"dash/internal/http/httperr"
+	"dash/internal/http/request"
 	"dash/internal/model"
 	"dash/internal/notify"
 	alertstore "dash/internal/store/alert"
+
+	"gorm.io/datatypes"
 )
 
 type channelView struct {
@@ -67,6 +72,42 @@ func formatOptionalTime(value *time.Time) *string {
 	}
 	formatted := value.Format(time.RFC3339)
 	return &formatted
+}
+
+type channelInput struct {
+	Name    string          `json:"name"`
+	Type    string          `json:"type"`
+	Config  json.RawMessage `json:"config"`
+	Enabled *bool           `json:"enabled"`
+}
+
+func readChannelInput(w http.ResponseWriter, r *http.Request) (model.NotifyChannel, bool) {
+	var in channelInput
+	if ok := request.DecodeJSONOrWriteError(w, r, &in); !ok {
+		return model.NotifyChannel{}, false
+	}
+
+	name, err := normalizeChannelName(in.Name)
+	if err != nil {
+		httperr.Write(w, http.StatusBadRequest, "invalid_fields", err.Error())
+		return model.NotifyChannel{}, false
+	}
+	if in.Enabled == nil {
+		httperr.Write(w, http.StatusBadRequest, "invalid_fields", "enabled is required")
+		return model.NotifyChannel{}, false
+	}
+
+	typ, err := notify.NormalizeType(in.Type)
+	if err != nil {
+		httperr.Write(w, http.StatusBadRequest, "invalid_fields", err.Error())
+		return model.NotifyChannel{}, false
+	}
+	return model.NotifyChannel{
+		Name:    name,
+		Type:    typ,
+		Config:  datatypes.JSON(in.Config),
+		Enabled: *in.Enabled,
+	}, true
 }
 
 func normalizeChannelName(raw string) (string, error) {

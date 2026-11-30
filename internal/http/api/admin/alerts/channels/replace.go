@@ -20,13 +20,6 @@ import (
 	"gorm.io/gorm"
 )
 
-type replaceInput struct {
-	Name    string          `json:"name"`
-	Type    string          `json:"type"`
-	Config  json.RawMessage `json:"config"`
-	Enabled *bool           `json:"enabled"`
-}
-
 func replaceRoute(r *routes.Blueprint, h *handler) {
 	r.Put(
 		"/{id}",
@@ -43,24 +36,8 @@ func (h *handler) replaceHandler(w http.ResponseWriter, r *http.Request, rawID s
 		return
 	}
 
-	var in replaceInput
-	if ok := request.DecodeJSONOrWriteError(w, r, &in); !ok {
-		return
-	}
-
-	name, err := normalizeChannelName(in.Name)
-	if err != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", err.Error())
-		return
-	}
-	if in.Enabled == nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", "enabled is required")
-		return
-	}
-
-	typ, err := notify.NormalizeType(in.Type)
-	if err != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", err.Error())
+	channel, ok := readChannelInput(w, r)
+	if !ok {
 		return
 	}
 
@@ -76,7 +53,9 @@ func (h *handler) replaceHandler(w http.ResponseWriter, r *http.Request, rawID s
 		return
 	}
 
-	cfg, err := notify.NormalizeConfigForUpdate(typ, in.Config, existing.Type, json.RawMessage(existing.Config))
+	cfg, err := notify.NormalizeConfigForUpdate(
+		channel.Type, json.RawMessage(channel.Config), existing.Type, json.RawMessage(existing.Config),
+	)
 	if err != nil {
 		if errors.Is(err, notify.ErrStoredConfig) {
 			httperr.Write(w, http.StatusServiceUnavailable, "db_error", "stored channel config is invalid")
@@ -86,14 +65,10 @@ func (h *handler) replaceHandler(w http.ResponseWriter, r *http.Request, rawID s
 		return
 	}
 
+	channel.Config = datatypes.JSON(cfg)
 	dbCtx, cancel := context.WithTimeout(r.Context(), config.PGWriteTimeout)
 	defer cancel()
-	err = h.store.ReplaceChannel(dbCtx, id, existing.Revision, model.NotifyChannel{
-		Name:    name,
-		Type:    typ,
-		Config:  datatypes.JSON(cfg),
-		Enabled: *in.Enabled,
-	})
+	err = h.store.ReplaceChannel(dbCtx, id, existing.Revision, channel)
 	cancel()
 	if err != nil {
 		if errors.Is(err, alertstore.ErrChannelVersionStale) {

@@ -22,9 +22,6 @@ type trafficNICRow struct {
 }
 
 func (s *Store) MaterializeTraffic5m(ctx context.Context, target, sourceFloor time.Time) (bool, error) {
-	if s == nil || s.db == nil {
-		return false, fmt.Errorf("store: db is nil")
-	}
 	var hasMore bool
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		enabled, err := lockFactsEnabled(tx)
@@ -115,7 +112,12 @@ func loadTrafficSampleRows(tx *gorm.DB, start, end time.Time) ([]trafficNICRow, 
 		FROM traffic_month_usage u
 		JOIN active_servers s ON s.id = u.server_id
 		WHERE u.cycle_end > ? AND u.cycle_start < ?
-	),
+	),`+trafficSampleWindowSQL, start, end, start, end, start, end).Scan(&rows).Error
+	return rows, err
+}
+
+// trafficSampleWindowSQL adds the boundary samples for scoped_pairs to current_rows.
+const trafficSampleWindowSQL = `
 	prev_rows AS (
 		SELECT
 			s.server_id,
@@ -164,9 +166,7 @@ func loadTrafficSampleRows(tx *gorm.DB, start, end time.Time) ([]trafficNICRow, 
 	UNION ALL
 	SELECT server_id, iface, collected_at, bytes_recv, bytes_sent FROM next_rows
 	ORDER BY server_id, iface, collected_at
-	`, start, end, start, end, start, end).Scan(&rows).Error
-	return rows, err
-}
+	`
 
 func upsertTraffic5mRows(tx *gorm.DB, items []model.Traffic5m) error {
 	if len(items) == 0 {

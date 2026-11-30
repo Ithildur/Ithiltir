@@ -52,9 +52,6 @@ type trafficUsageNICRow struct {
 }
 
 func (s *Store) MaterializeTrafficMonthUsage(ctx context.Context, loc *time.Location, target, sourceFloor time.Time) (bool, error) {
-	if s == nil || s.db == nil {
-		return false, fmt.Errorf("store: db is nil")
-	}
 	if loc == nil {
 		return false, fmt.Errorf("traffic usage location is nil")
 	}
@@ -94,9 +91,6 @@ func (s *Store) MaterializeTrafficMonthUsage(ctx context.Context, loc *time.Loca
 // MaterializeTrafficMonthUsageRepair advances one node-local Usage repair
 // without moving the live Usage high-water mark.
 func (s *Store) MaterializeTrafficMonthUsageRepair(ctx context.Context, loc *time.Location, target, sourceFloor time.Time) (bool, error) {
-	if s == nil || s.db == nil {
-		return false, fmt.Errorf("store: db is nil")
-	}
 	if loc == nil {
 		return false, fmt.Errorf("traffic usage location is nil")
 	}

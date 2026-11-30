@@ -64,6 +64,17 @@ const initialCheck: CheckState = {
 const updateStatusPollInterval = 30_000;
 const runningUpdateStatusPollInterval = 2_500;
 
+const reconcileUpdateTarget = (version: string, status: adminApi.DashUpdateStatus): void => {
+  if (
+    status.status === 'idle' ||
+    (status.target_version !== undefined && status.target_version !== version)
+  ) {
+    clearDashUpdateTarget(version);
+  } else if (status.status === 'failed') {
+    failDashUpdateTarget(version);
+  }
+};
+
 export const useDashUpdate = ({ enabled, channel, onChannelChange }: Options) => {
   const { lang, t } = useI18n();
   const apiError = useApiErrorHandler();
@@ -429,15 +440,7 @@ export const useDashUpdate = ({ enabled, channel, onChannelChange }: Options) =>
             }
             const current = conflictStatus(error);
             if (current) {
-              if (tracksTarget) {
-                const targetMatches =
-                  current.target_version === undefined || current.target_version === targetVersion;
-                if (current.status === 'failed' && targetMatches) {
-                  failDashUpdateTarget(targetVersion);
-                } else if (current.status === 'idle' || !targetMatches) {
-                  clearDashUpdateTarget(targetVersion);
-                }
-              }
+              if (tracksTarget) reconcileUpdateTarget(targetVersion, current);
               acceptStatus(current);
               return;
             }
@@ -448,16 +451,7 @@ export const useDashUpdate = ({ enabled, channel, onChannelChange }: Options) =>
               });
               const confirmedKey = updateStatusKey(confirmed);
               if (confirmed.status !== 'idle' && confirmedKey !== previousStatusKey) {
-                if (tracksTarget) {
-                  const targetMatches =
-                    confirmed.target_version === undefined ||
-                    confirmed.target_version === targetVersion;
-                  if (confirmed.status === 'failed' && targetMatches) {
-                    failDashUpdateTarget(targetVersion);
-                  } else if (!targetMatches) {
-                    clearDashUpdateTarget(targetVersion);
-                  }
-                }
+                if (tracksTarget) reconcileUpdateTarget(targetVersion, confirmed);
                 acceptStatus(confirmed);
                 if (confirmed.status === 'completed') {
                   cancelCheck();

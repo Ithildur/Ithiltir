@@ -26,7 +26,6 @@ const AdminSidebar: React.FC<Props> = ({ tabs, activeTab, onTabChange, versionLa
   const langHoverTimerRef = React.useRef<number | null>(null);
   const brand = useSiteBrandStore((state) => state.brand);
   const { lang, setLang, t } = useI18n();
-  const visibleTabs = React.useMemo(() => tabs.filter((tab) => !tab.hidden), [tabs]);
   const langOptionClass = (selected: boolean) =>
     `w-full rounded-lg border-l-2 px-3 py-2 text-left text-sm transition-[color,background-color,border-color] duration-200 motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-(--theme-focus-ring) focus-visible:ring-offset-2 focus-visible:ring-offset-(--theme-bg-default) ${
       selected
@@ -95,7 +94,7 @@ const AdminSidebar: React.FC<Props> = ({ tabs, activeTab, onTabChange, versionLa
       </div>
 
       <div className="p-4 pt-8 space-y-1 flex-1 overflow-y-auto custom-scrollbar">
-        {visibleTabs.map((tab) => (
+        {tabs.map((tab) => (
           <SidebarItem
             key={tab.key}
             icon={tab.icon}

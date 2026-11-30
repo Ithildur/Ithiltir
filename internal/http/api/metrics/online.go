@@ -52,7 +52,7 @@ func (h *handler) onlineHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.isAuthorized(r) {
+	if !routes.Authenticated(r.Context()) {
 		ok, err := h.isGuestVisible(r.Context(), in.ServerID)
 		if err != nil {
 			infra.WithModule("metrics").Warn(r.Context(), "guest visibility check failed", err)

@@ -46,7 +46,7 @@ func (s *Store) fetchSnapshotCache(ctx context.Context) ([]metrics.NodeView, boo
 }
 
 func (s *Store) replaceFrontSnapshotIfCurrent(ctx context.Context, nodes []frontNodeProjection, version uint64) (bool, error) {
-	return s.publishProjectionIfCurrent(version, func() error {
+	return s.projection.Publish(version, func() error {
 		return s.backend.replaceSnapshot(ctx, nodes)
 	})
 }

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
 	"dash/internal/config"
@@ -59,48 +58,9 @@ func (h *handler) testMessageHandler(w http.ResponseWriter, r *http.Request, raw
 	}
 	sendCtx, cancelSend := context.WithTimeout(r.Context(), testMessageSendTimeout)
 	defer cancelSend()
-	language := notify.EffectiveLanguage(item.Type, item.Config, h.language)
-
-	var messages []notify.Message
-	if item.Type == model.NotifyTypeTelegram {
-		session, isMTProto, err := notify.SessionFromConfig(item.Config)
-		if err != nil {
-			if recordErr := h.recordTestFailure(r.Context(), item, err); recordErr != nil {
-				h.writeTestFailureStoreError(r.Context(), w, recordErr)
-				return
-			}
-			httperr.Write(w, http.StatusBadRequest, "invalid_fields", "invalid config")
-			return
-		}
-		if isMTProto && strings.TrimSpace(session) == "" {
-			if recordErr := h.recordTestFailure(r.Context(), item, notify.ErrInvalidConfig); recordErr != nil {
-				h.writeTestFailureStoreError(r.Context(), w, recordErr)
-				return
-			}
-			httperr.Write(w, http.StatusBadRequest, "not_logged_in", "mtproto not logged in")
-			return
-		}
-		if !isMTProto {
-			messages = notify.TelegramBotExampleMessages(language)
-		}
-	}
-
-	if messages == nil {
-		msg := notify.DefaultTestMessage(language)
-		if title := strings.TrimSpace(in.Title); title != "" {
-			msg.Title = title
-		}
-		if body := strings.TrimSpace(in.Message); body != "" {
-			msg.Body = body
-		}
-		messages = []notify.Message{msg}
-	}
-
-	for _, msg := range messages {
-		if err := notify.Send(sendCtx, item, msg); err != nil {
-			h.writeTestSendError(w, r, item, err)
-			return
-		}
+	if err := notify.SendTest(sendCtx, item, h.language, notify.Message{Title: in.Title, Body: in.Message}); err != nil {
+		h.writeTestSendError(w, r, item, err)
+		return
 	}
 
 	if err := h.recoverTestedChannel(r.Context(), item.ID, item.Revision); err != nil {
@@ -112,11 +72,21 @@ func (h *handler) testMessageHandler(w http.ResponseWriter, r *http.Request, raw
 }
 
 func (h *handler) writeTestSendError(w http.ResponseWriter, r *http.Request, item *model.NotifyChannel, err error) {
-	if recordErr := h.recordTestFailure(r.Context(), item, err); recordErr != nil {
+	deliveryErr := err
+	badConfig := errors.Is(err, notify.ErrTestTelegramConfig)
+	loginRequired := errors.Is(err, notify.ErrTestMTProtoLogin)
+	if badConfig || loginRequired {
+		deliveryErr = notify.ErrInvalidConfig
+	}
+	if recordErr := h.recordTestFailure(r.Context(), item, deliveryErr); recordErr != nil {
 		h.writeTestFailureStoreError(r.Context(), w, recordErr)
 		return
 	}
-	if errors.Is(err, notify.ErrInvalidConfig) {
+	if loginRequired {
+		httperr.Write(w, http.StatusBadRequest, "not_logged_in", err.Error())
+		return
+	}
+	if badConfig || errors.Is(err, notify.ErrInvalidConfig) {
 		httperr.Write(w, http.StatusBadRequest, "invalid_fields", err.Error())
 		return
 	}

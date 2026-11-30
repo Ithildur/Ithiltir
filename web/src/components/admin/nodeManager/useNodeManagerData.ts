@@ -40,66 +40,26 @@ export const useNodeManagerData = (
   React.useEffect(() => {
     if (!token) return;
     const controller = new AbortController();
+    const params = { signal: controller.signal };
 
-    const load = async () => {
-      try {
-        await loadAdminNodeOverview({ signal: controller.signal });
-      } catch (error) {
-        if (isCanceledRequestError(error)) return;
-        apiError(error, { key: 'admin_fetch_nodes_data_failed' });
-      }
-    };
-
-    void load();
-    return () => {
-      controller.abort();
-    };
-  }, [apiError, token]);
-
-  React.useEffect(() => {
-    if (!token) return;
-    const controller = new AbortController();
-
-    void loadTrafficSettings({ signal: controller.signal }).catch((error) => {
+    void loadAdminNodeOverview(params).catch((error) => {
+      if (isCanceledRequestError(error)) return;
+      apiError(error, { key: 'admin_fetch_nodes_data_failed' });
+    });
+    void loadTrafficSettings(params).catch((error) => {
       if (isCanceledRequestError(error)) return;
       apiError(error, { key: 'admin_traffic_fetch_failed' });
     });
-
-    return () => {
-      controller.abort();
-    };
-  }, [apiError, token]);
-
-  React.useEffect(() => {
-    if (!token) return;
-    const controller = new AbortController();
-
-    loadBundledNodeVersion({ signal: controller.signal }).catch((error) => {
+    void loadBundledNodeVersion(params).catch((error) => {
       if (isCanceledRequestError(error)) return;
       clearBundledNodeVersion();
       apiError(error, { key: 'admin_fetch_nodes_data_failed' });
     });
-
-    return () => {
-      controller.abort();
-    };
-  }, [apiError, token]);
-
-  React.useEffect(() => {
-    if (!token) return;
-    const controller = new AbortController();
-
-    const loadDeploy = async () => {
-      try {
-        await loadAdminNodeDeploy({ signal: controller.signal });
-      } catch (error) {
-        if (isCanceledRequestError(error)) return;
-        apiError(error, { key: 'admin_deploy_command_unavailable' });
-        clearAdminNodeDeploy();
-      }
-    };
-
-    void loadDeploy();
+    void loadAdminNodeDeploy(params).catch((error) => {
+      if (isCanceledRequestError(error)) return;
+      apiError(error, { key: 'admin_deploy_command_unavailable' });
+      clearAdminNodeDeploy();
+    });
     return () => {
       controller.abort();
     };

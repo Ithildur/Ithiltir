@@ -182,7 +182,7 @@ func NormalizeServerCycleSettings(cycle ServerCycleSettings) (ServerCycleSetting
 
 	if mode == ServerCycleMode(CycleWHMCS) {
 		day = anchorDay
-	} else if mode != ServerCycleMode(CycleWHMCS) {
+	} else {
 		anchor = ""
 	}
 
@@ -194,36 +194,17 @@ func NormalizeServerCycleSettings(cycle ServerCycleSettings) (ServerCycleSetting
 	}, nil
 }
 
+// SettingsWithServerCycle applies a node cycle to previously normalized settings.
 func SettingsWithServerCycle(settings Settings, cycle ServerCycleSettings) (Settings, error) {
-	normalized, err := NormalizeSettings(settings)
+	cycle, err := NormalizeServerCycleSettings(cycle)
 	if err != nil {
 		return Settings{}, err
 	}
-	cycle, err = NormalizeServerCycleSettings(cycle)
-	if err != nil {
-		return Settings{}, err
-	}
-	normalized.CycleMode = BillingCycleMode(cycle.Mode)
-	normalized.BillingStartDay = cycle.BillingStartDay
-	normalized.BillingAnchorDate = cycle.BillingAnchorDate
-	normalized.BillingTimezone = cycle.BillingTimezone
-	return NormalizeSettings(normalized)
-}
-
-func SettingsWithServerDirection(settings Settings, mode ServerDirectionMode) (Settings, error) {
-	normalized, err := NormalizeSettings(settings)
-	if err != nil {
-		return Settings{}, err
-	}
-	mode, ok := NormalizeServerDirectionMode(mode)
-	if !ok {
-		return Settings{}, ErrInvalidServerDirectionMode
-	}
-	if mode == ServerDirectionDefault {
-		return normalized, nil
-	}
-	normalized.DirectionMode = DirectionMode(mode)
-	return NormalizeSettings(normalized)
+	settings.CycleMode = BillingCycleMode(cycle.Mode)
+	settings.BillingStartDay = cycle.BillingStartDay
+	settings.BillingAnchorDate = cycle.BillingAnchorDate
+	settings.BillingTimezone = cycle.BillingTimezone
+	return settings, nil
 }
 
 func NormalizeDirectionMode(mode DirectionMode) (DirectionMode, bool) {
@@ -278,7 +259,7 @@ func NormalizeSettings(settings Settings) (Settings, error) {
 		}
 		anchor = formatTrafficAnchorDate(anchorTime)
 		day = anchorTime.Day()
-	} else if cycle != CycleWHMCS {
+	} else {
 		anchor = ""
 	}
 
@@ -311,19 +292,16 @@ func billingLocation(timezone string, fallback *time.Location) (*time.Location, 
 	return loc, nil
 }
 
+// SettingsWithTimezone fills the default timezone in settings read from the store.
 func SettingsWithTimezone(settings Settings, fallback *time.Location) (Settings, error) {
-	normalized, err := NormalizeSettings(settings)
-	if err != nil {
-		return Settings{}, err
-	}
-	if normalized.BillingTimezone != "" {
-		return normalized, nil
+	if settings.BillingTimezone != "" {
+		return settings, nil
 	}
 	if fallback == nil {
 		return Settings{}, fmt.Errorf("traffic settings location is nil")
 	}
-	normalized.BillingTimezone = fallback.String()
-	return normalized, nil
+	settings.BillingTimezone = fallback.String()
+	return settings, nil
 }
 
 func trafficSettingFromSettings(settings Settings) model.TrafficSetting {
@@ -410,9 +388,6 @@ func (s *Store) GetSettings(ctx context.Context) (Settings, error) {
 // PatchSettingsAt merges mutable global fields against a locked committed row.
 // Billing cycles are node-owned and are not part of this patch contract.
 func (s *Store) PatchSettingsAt(ctx context.Context, patch SettingsPatch, ref time.Time) (Settings, error) {
-	if s == nil || s.db == nil {
-		return Settings{}, fmt.Errorf("store: db is nil")
-	}
 	if ref.IsZero() {
 		ref = time.Now()
 	}

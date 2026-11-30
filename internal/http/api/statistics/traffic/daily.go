@@ -37,49 +37,20 @@ func (h *handler) dailyRoute(r *routes.Blueprint) {
 }
 
 func (h *handler) dailyHandler(w http.ResponseWriter, r *http.Request) {
-	settings, err := loadSettings(r.Context(), h.traffic, h.location)
-	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch traffic settings")
+	in, ok := h.readQuery(w, r, true)
+	if !ok {
 		return
 	}
-	in, err := parseTrafficQuery(r.URL.Query(), settings)
-	if err != nil {
-		httperr.TryWrite(w, httperr.InvalidRequest(err))
-		return
-	}
-	period, err := parseTrafficPeriod(r.URL.Query().Get("period"))
-	if err != nil {
-		httperr.TryWrite(w, httperr.InvalidRequest(err))
-		return
-	}
-	in.Period = period
-	allowed, err := h.canReadTraffic(r.Context(), r, in.ServerID)
-	if err != nil {
-		writeTrafficAccessError(w, err)
-		return
-	}
-	if !allowed {
-		httperr.TryWrite(w, httperr.Forbidden(errTrafficGuestForbidden))
-		return
-	}
-	effectiveSettings, err := loadEffectiveSettings(r.Context(), h.traffic, in.ServerID, settings, h.location)
-	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch traffic settings")
-		return
-	}
-	in.applySettings(effectiveSettings)
 
 	q, err := queryFromInput(in, h.location)
 	if err != nil {
 		httperr.TryWrite(w, httperr.ServiceUnavailable(err))
 		return
 	}
-	if in.UsageMode == trafficstore.UsageBilling {
-		q.P95Enabled, err = loadP95Enabled(r.Context(), h.traffic, in.ServerID)
-		if err != nil {
-			httperr.TryWrite(w, httperr.ServiceUnavailable(err))
-			return
-		}
+	q.P95Enabled, err = h.loadP95Enabled(r.Context(), in)
+	if err != nil {
+		httperr.TryWrite(w, httperr.ServiceUnavailable(err))
+		return
 	}
 	items, err := infra.WithPGReadTimeout(r.Context(), func(c context.Context) ([]trafficstore.TrafficDaily, error) {
 		return h.traffic.TrafficDaily(c, q)

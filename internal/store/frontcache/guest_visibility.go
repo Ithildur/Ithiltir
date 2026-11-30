@@ -66,7 +66,7 @@ func (s *Store) ClearGuestVisibilityMeta(ctx context.Context) error {
 
 func (s *Store) rebuildGuestVisibility(ctx context.Context, dbTimeout, cacheTimeout time.Duration) (map[int64]struct{}, error) {
 	for range projectionBuildAttempts {
-		version := s.currentProjectionVersion()
+		version := s.projection.Version()
 		dbCtx, dbCancel := context.WithTimeout(ctx, dbTimeout)
 		allowed, err := s.fetchGuestVisibleIDs(dbCtx)
 		dbCancel()
@@ -75,7 +75,7 @@ func (s *Store) rebuildGuestVisibility(ctx context.Context, dbTimeout, cacheTime
 		}
 
 		cacheCtx, cacheCancel := context.WithTimeout(ctx, cacheTimeout)
-		published, err := s.publishProjectionIfCurrent(version, func() error {
+		published, err := s.projection.Publish(version, func() error {
 			return s.backend.replaceGuestVisibleIDs(cacheCtx, allowed)
 		})
 		cacheCancel()

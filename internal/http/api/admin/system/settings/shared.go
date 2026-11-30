@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"net/http"
 	"net/url"
 	"strings"
 	"unicode/utf8"
 
 	"dash/internal/config"
+	"dash/internal/http/httperr"
+	"dash/internal/http/request"
 	"dash/internal/store/metricdata"
 	systemstore "dash/internal/store/system"
 )
@@ -41,10 +44,6 @@ type settingsInput struct {
 	TopbarText             *string                            `json:"topbar_text"`
 }
 
-type settingsTx interface {
-	WithSettingsTx(context.Context, func(*metricdata.Store, *systemstore.Store) error) error
-}
-
 func loadSettings(ctx context.Context, metric *metricdata.Store, system *systemstore.Store) (settingsView, error) {
 	dbCtx, cancel := context.WithTimeout(ctx, config.PGReadTimeout)
 	defer cancel()
@@ -59,22 +58,84 @@ func loadSettings(ctx context.Context, metric *metricdata.Store, system *systems
 	return settingsViewFrom(mode, settings), nil
 }
 
-func saveSettingsPatch(
-	ctx context.Context,
-	tx settingsTx,
-	mode *metricdata.HistoryGuestAccessMode,
-	patch systemstore.SettingsPatch,
-) error {
-	dbCtx, cancel := context.WithTimeout(ctx, config.PGWriteTimeout)
+func (h *handler) writeSettings(w http.ResponseWriter, r *http.Request, replace bool) {
+	var in settingsInput
+	if ok := request.DecodeJSONOrWriteError(w, r, &in); !ok {
+		return
+	}
+	if !replace && in == (settingsInput{}) {
+		httperr.Write(w, http.StatusBadRequest, "no_fields", "no fields to update")
+		return
+	}
+
+	mode, patch, err := in.writePatch(replace)
+	if err != nil {
+		httperr.Write(w, http.StatusBadRequest, "invalid_fields", err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), config.PGWriteTimeout)
 	defer cancel()
-	return tx.WithSettingsTx(dbCtx, func(metric *metricdata.Store, system *systemstore.Store) error {
-		if mode != nil {
-			if err := metric.SetHistoryGuestAccessMode(dbCtx, *mode); err != nil {
-				return err
-			}
+	if err := h.save(ctx, mode, patch); err != nil {
+		if errors.Is(err, systemstore.ErrInvalidUptimeSLA) {
+			httperr.Write(w, http.StatusBadRequest, "invalid_fields", err.Error())
+			return
 		}
-		return system.PatchSettings(dbCtx, patch)
-	})
+		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to update settings")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (in settingsInput) writePatch(replace bool) (*metricdata.HistoryGuestAccessMode, systemstore.SettingsPatch, error) {
+	var mode *metricdata.HistoryGuestAccessMode
+	var patch systemstore.SettingsPatch
+	if in.HistoryGuestAccessMode == nil {
+		if replace {
+			return nil, patch, errors.New("history_guest_access_mode is required")
+		}
+	} else {
+		value, ok := metricdata.NormalizeHistoryGuestAccessMode(*in.HistoryGuestAccessMode)
+		if !ok {
+			return nil, patch, errors.New("invalid history_guest_access_mode")
+		}
+		mode = new(value)
+	}
+	if in.DashUpdateChannel == nil {
+		if replace {
+			return nil, patch, errors.New("dash_update_channel is required")
+		}
+	} else {
+		value, ok := systemstore.ParseDashUpdateChannel(*in.DashUpdateChannel)
+		if !ok {
+			return nil, patch, errors.New("invalid dash_update_channel")
+		}
+		patch.DashUpdateChannel = new(value)
+	}
+	if in.DashUpdateMode == nil {
+		if replace {
+			return nil, patch, errors.New("dash_update_mode is required")
+		}
+	} else {
+		value, ok := systemstore.ParseDashUpdateMode(*in.DashUpdateMode)
+		if !ok {
+			return nil, patch, errors.New("invalid dash_update_mode")
+		}
+		patch.DashUpdateMode = new(value)
+	}
+	if replace && (in.LogoURL == nil || in.PageTitle == nil || in.TopbarText == nil) {
+		return nil, patch, errors.New("invalid site brand fields")
+	}
+	brand, err := in.siteBrandPatch()
+	if err != nil {
+		return nil, patch, errors.New("invalid site brand fields")
+	}
+	patch.SiteBrandPatch = brand
+	patch.PVEGuestVisible = in.PVEGuestVisible
+	patch.PVEGuestNamesVisible = in.PVEGuestNamesVisible
+	patch.UptimeGuestVisible = in.UptimeGuestVisible
+	patch.UptimeWarningSLA = in.UptimeWarningSLA
+	patch.UptimeErrorSLA = in.UptimeErrorSLA
+	return mode, patch, nil
 }
 
 func settingsViewFrom(
@@ -96,18 +157,6 @@ func settingsViewFrom(
 	}
 }
 
-func fullSiteBrandPatch(brand systemstore.SiteBrand) systemstore.SiteBrandPatch {
-	return systemstore.SiteBrandPatch{
-		LogoURL:    &brand.LogoURL,
-		PageTitle:  &brand.PageTitle,
-		TopbarText: &brand.TopbarText,
-	}
-}
-
-func (in settingsInput) hasSiteBrandFields() bool {
-	return in.LogoURL != nil || in.PageTitle != nil || in.TopbarText != nil
-}
-
 func (in settingsInput) siteBrandPatch() (systemstore.SiteBrandPatch, error) {
 	var patch systemstore.SiteBrandPatch
 	if in.LogoURL != nil {
@@ -115,34 +164,23 @@ func (in settingsInput) siteBrandPatch() (systemstore.SiteBrandPatch, error) {
 		if err != nil {
 			return systemstore.SiteBrandPatch{}, err
 		}
-		patch.LogoURL = &value
+		patch.LogoURL = new(value)
 	}
 	if in.PageTitle != nil {
 		value, err := normalizePageTitle(*in.PageTitle)
 		if err != nil {
 			return systemstore.SiteBrandPatch{}, err
 		}
-		patch.PageTitle = &value
+		patch.PageTitle = new(value)
 	}
 	if in.TopbarText != nil {
 		value, err := normalizeTopbarText(*in.TopbarText)
 		if err != nil {
 			return systemstore.SiteBrandPatch{}, err
 		}
-		patch.TopbarText = &value
+		patch.TopbarText = new(value)
 	}
 	return patch, nil
-}
-
-func (in settingsInput) requiredSiteBrand() (systemstore.SiteBrand, error) {
-	if in.LogoURL == nil || in.PageTitle == nil || in.TopbarText == nil {
-		return systemstore.SiteBrand{}, errInvalidSiteBrand
-	}
-	return validateSiteBrand(systemstore.SiteBrand{
-		LogoURL:    *in.LogoURL,
-		PageTitle:  *in.PageTitle,
-		TopbarText: *in.TopbarText,
-	})
 }
 
 const (
@@ -152,22 +190,6 @@ const (
 )
 
 var errInvalidSiteBrand = errors.New("invalid site brand")
-
-func validateSiteBrand(brand systemstore.SiteBrand) (systemstore.SiteBrand, error) {
-	logoURL, err := normalizeLogoURL(brand.LogoURL)
-	if err != nil {
-		return systemstore.SiteBrand{}, err
-	}
-	pageTitle, err := normalizePageTitle(brand.PageTitle)
-	if err != nil {
-		return systemstore.SiteBrand{}, err
-	}
-	topbarText, err := normalizeTopbarText(brand.TopbarText)
-	if err != nil {
-		return systemstore.SiteBrand{}, err
-	}
-	return systemstore.SiteBrand{LogoURL: logoURL, PageTitle: pageTitle, TopbarText: topbarText}, nil
-}
 
 func normalizeLogoURL(value string) (string, error) {
 	value = strings.TrimSpace(value)

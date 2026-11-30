@@ -26,18 +26,6 @@ func NormalizeType(v string) (model.NotifyType, error) {
 	}
 }
 
-func SessionFromConfig(raw []byte) (string, bool, error) {
-	cfg, err := DecodeConfig(model.NotifyTypeTelegram, raw)
-	if err != nil {
-		return "", false, ErrInvalidConfig
-	}
-	mtprotoCfg, ok := cfg.(TelegramMTProtoConfig)
-	if !ok {
-		return "", false, nil
-	}
-	return mtprotoCfg.Session, true, nil
-}
-
 func parseWebhookURL(raw string) (*url.URL, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {

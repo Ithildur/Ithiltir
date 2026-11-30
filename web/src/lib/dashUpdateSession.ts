@@ -70,22 +70,25 @@ const emitDashUpdateTarget = (): void => {
   window.dispatchEvent(new Event(dashUpdateTargetEvent));
 };
 
-export const rememberDashUpdateTarget = (version: string): void => {
-  const normalized = version.trim();
-  if (!normalized) return;
-
-  const value: DashUpdateTarget = {
-    version: normalized,
-    recordedAt: Date.now(),
-    status: 'pending',
-  };
-  volatileTarget = value;
+const setDashUpdateTarget = (target: DashUpdateTarget): void => {
+  volatileTarget = target;
   try {
-    window.sessionStorage.setItem(updateTargetKey, JSON.stringify(value));
+    window.sessionStorage.setItem(updateTargetKey, JSON.stringify(target));
   } catch {
     // The in-memory value still keeps the active page coordinated.
   }
   emitDashUpdateTarget();
+};
+
+export const rememberDashUpdateTarget = (version: string): void => {
+  const normalized = version.trim();
+  if (!normalized) return;
+
+  setDashUpdateTarget({
+    version: normalized,
+    recordedAt: Date.now(),
+    status: 'pending',
+  });
 };
 
 export const readDashUpdateTarget = (): DashUpdateTarget | null => {
@@ -124,26 +127,17 @@ export const readDashUpdateTarget = (): DashUpdateTarget | null => {
 export const failDashUpdateTarget = (expectedVersion?: string): boolean => {
   const expected = expectedVersion?.trim() ?? '';
   const current = readDashUpdateTarget();
-  if (expected && current?.version !== expected) return false;
-  if (!current) return false;
+  if (!current || (expected && current.version !== expected)) return false;
   if (current.status === 'failed') return true;
 
-  const next: DashUpdateTarget = { ...current, status: 'failed' };
-  volatileTarget = next;
-  try {
-    window.sessionStorage.setItem(updateTargetKey, JSON.stringify(next));
-  } catch {
-    // The in-memory value still keeps the active page coordinated.
-  }
-  emitDashUpdateTarget();
+  setDashUpdateTarget({ ...current, status: 'failed' });
   return true;
 };
 
 export const clearDashUpdateTarget = (expectedVersion?: string): boolean => {
   const expected = expectedVersion?.trim() ?? '';
   const current = readDashUpdateTarget();
-  if (expected && current?.version !== expected) return false;
-  if (!current) return false;
+  if (!current || (expected && current.version !== expected)) return false;
 
   volatileTarget = null;
   try {

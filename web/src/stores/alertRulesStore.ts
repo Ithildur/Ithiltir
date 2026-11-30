@@ -112,8 +112,7 @@ export const saveAlertRule = async (
   }
 };
 
-export const deleteAlertRule = async (id: number): Promise<boolean> => {
+export const deleteAlertRule = async (id: number): Promise<void> => {
   await adminApi.deleteAlertRule(id);
   await reloadAlertRules();
-  return true;
 };

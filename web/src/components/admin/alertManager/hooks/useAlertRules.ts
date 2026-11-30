@@ -161,8 +161,7 @@ export const useAlertRules = ({
         },
         async () => {
           try {
-            const didDelete = await deleteAlertRule(id);
-            if (!didDelete) return;
+            await deleteAlertRule(id);
             pushTopBanner(t('admin_alerts_toast_deleted', { name: deletedName }), { tone: 'info' });
           } catch (error) {
             apiError(error, t('admin_alerts_toast_delete_failed', { name: deletedName }));

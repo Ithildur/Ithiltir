@@ -32,8 +32,6 @@ const tabs: AdminNavItem[] = [
   { key: 'system', labelKey: 'admin_tab_system', icon: Settings2 },
 ];
 
-const visibleTabs = tabs.filter((tab) => !tab.hidden);
-
 const tabComponents = {
   nodes: NodeManager,
   groups: GroupManager,
@@ -58,12 +56,6 @@ const AdminConsolePage: React.FC = () => {
   const { t } = useI18n();
   const brand = useSiteBrandStore((state) => state.brand);
   const theme = useThemeStore((state) => state.themeManifest.skin);
-
-  React.useEffect(() => {
-    if (!visibleTabs.some((tab) => tab.key === activeTab)) {
-      setActiveTab(visibleTabs[0]?.key ?? 'nodes');
-    }
-  }, [activeTab, setActiveTab]);
 
   React.useEffect(() => {
     const next = tabFromParams(searchParams);
@@ -95,8 +87,8 @@ const AdminConsolePage: React.FC = () => {
     [setSearchParams],
   );
 
-  const activeTabMeta = tabs.find((tab) => tab.key === activeTab) ?? visibleTabs[0] ?? tabs[0];
-  const ActiveTabComponent = tabComponents[activeTab] ?? NodeManager;
+  const activeTabMeta = tabs.find((tab) => tab.key === activeTab) ?? tabs[0];
+  const ActiveTabComponent = tabComponents[activeTab];
   const topbarShell = theme.admin.shell === 'topbar';
   const flatFrame = theme.admin.frame === 'flat';
   const versionLabel = dashVersion ? `Dash ${dashVersion}` : 'Dash';
