@@ -5,9 +5,12 @@ import Select from '@components/ui/Select';
 import SettingRow, { SettingPanel } from '@components/admin/systemManager/SettingRow';
 import { pushTopBanner } from '@runtime/topBannerRuntime';
 import {
+  isTrafficP95MaxMode,
+  parseTrafficDirectionMode,
   trafficDirectionModes,
   trafficDirectionLabelKey,
-  parseTrafficDirectionMode,
+  trafficP95MaxLabelKey,
+  trafficP95MaxModes,
 } from '@lib/trafficSettingsModel';
 import type { TrafficDirectionMode, TrafficUsageMode } from '@app-types/traffic';
 import { useI18n } from '@i18n';
@@ -29,6 +32,7 @@ const TrafficSettings: React.FC = () => {
   const savingMode = useTrafficSettingsStore((state) => state.savingUsageMode);
   const savingGuestAccess = useTrafficSettingsStore((state) => state.savingGuestAccess);
   const savingDirection = useTrafficSettingsStore((state) => state.savingDirection);
+  const directionMode = trafficSettings.direction_mode;
 
   const load = React.useCallback(
     async (signal: AbortSignal) => {
@@ -150,7 +154,7 @@ const TrafficSettings: React.FC = () => {
           description={t('traffic_direction_mode_desc')}
         >
           <Select
-            value={trafficSettings.direction_mode}
+            value={isTrafficP95MaxMode(directionMode) ? 'max' : directionMode}
             disabled={loading || savingDirection}
             aria-label={t('traffic_direction_mode')}
             width="auto"
@@ -167,6 +171,27 @@ const TrafficSettings: React.FC = () => {
             ))}
           </Select>
         </SettingRow>
+        {isTrafficP95MaxMode(directionMode) && (
+          <SettingRow title={t('traffic_p95_method')}>
+            <Select
+              value={directionMode}
+              disabled={loading || savingDirection}
+              aria-label={t('traffic_p95_method')}
+              width="auto"
+              className="min-w-44"
+              onChange={(event) => {
+                const mode = parseTrafficDirectionMode(event.target.value);
+                if (mode && isTrafficP95MaxMode(mode)) void saveDirectionMode(mode);
+              }}
+            >
+              {trafficP95MaxModes.map((mode) => (
+                <option key={mode} value={mode}>
+                  {t(trafficP95MaxLabelKey[mode])}
+                </option>
+              ))}
+            </Select>
+          </SettingRow>
+        )}
       </SettingPanel>
     </section>
   );

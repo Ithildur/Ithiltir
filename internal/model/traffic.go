@@ -97,22 +97,23 @@ type TrafficMonthly struct {
 	GeneratedAt     time.Time  `gorm:"column:generated_at"`
 	SealedAt        *time.Time `gorm:"column:sealed_at"` // sealed 快照的封存时间；非完整快照保持为空。
 
-	InBytes             int64     `gorm:"column:in_bytes"`
-	OutBytes            int64     `gorm:"column:out_bytes"`
-	P95Enabled          bool      `gorm:"column:p95_enabled"`
-	InP95BytesPerSec    float64   `gorm:"column:in_p95_bytes_per_sec"`
-	OutP95BytesPerSec   float64   `gorm:"column:out_p95_bytes_per_sec"`
-	BothP95BytesPerSec  float64   `gorm:"column:both_p95_bytes_per_sec"`
-	InPeakBytesPerSec   float64   `gorm:"column:in_peak_bytes_per_sec"`
-	OutPeakBytesPerSec  float64   `gorm:"column:out_peak_bytes_per_sec"`
-	BothPeakBytesPerSec float64   `gorm:"column:both_peak_bytes_per_sec"`
-	SampleCount         int32     `gorm:"column:sample_count"`
-	ExpectedSampleCount int32     `gorm:"column:expected_sample_count"`
-	CoverageRatio       float64   `gorm:"column:coverage_ratio"`
-	GapCount            int32     `gorm:"column:gap_count"`
-	ResetCount          int32     `gorm:"column:reset_count"`
-	CreatedAt           time.Time `gorm:"column:created_at;autoCreateTime"`
-	UpdatedAt           time.Time `gorm:"column:updated_at;autoUpdateTime"`
+	InBytes                 int64     `gorm:"column:in_bytes"`
+	OutBytes                int64     `gorm:"column:out_bytes"`
+	P95Enabled              bool      `gorm:"column:p95_enabled"`
+	InP95BytesPerSec        float64   `gorm:"column:in_p95_bytes_per_sec"`
+	OutP95BytesPerSec       float64   `gorm:"column:out_p95_bytes_per_sec"`
+	BothP95BytesPerSec      float64   `gorm:"column:both_p95_bytes_per_sec"`
+	MaxBucketP95BytesPerSec *float64  `gorm:"column:max_bucket_p95_bytes_per_sec"`
+	InPeakBytesPerSec       float64   `gorm:"column:in_peak_bytes_per_sec"`
+	OutPeakBytesPerSec      float64   `gorm:"column:out_peak_bytes_per_sec"`
+	BothPeakBytesPerSec     float64   `gorm:"column:both_peak_bytes_per_sec"`
+	SampleCount             int32     `gorm:"column:sample_count"`
+	ExpectedSampleCount     int32     `gorm:"column:expected_sample_count"`
+	CoverageRatio           float64   `gorm:"column:coverage_ratio"`
+	GapCount                int32     `gorm:"column:gap_count"`
+	ResetCount              int32     `gorm:"column:reset_count"`
+	CreatedAt               time.Time `gorm:"column:created_at;autoCreateTime"`
+	UpdatedAt               time.Time `gorm:"column:updated_at;autoUpdateTime"`
 }
 
 func (TrafficMonthly) TableName() string { return "traffic_monthly" }

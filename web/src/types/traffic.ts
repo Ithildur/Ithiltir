@@ -1,7 +1,7 @@
 type TrafficGuestAccessMode = 'disabled' | 'by_node';
 export type TrafficUsageMode = 'lite' | 'billing';
 export type TrafficCycleMode = 'calendar_month' | 'whmcs_compatible' | 'clamp_to_month_end';
-export type TrafficDirectionMode = 'out' | 'both' | 'max';
+export type TrafficDirectionMode = 'out' | 'both' | 'max' | 'max_bucket_p95';
 export type NodeTrafficDirectionMode = 'default' | TrafficDirectionMode;
 export type TrafficPeriod = 'current' | 'previous';
 type TrafficSelectedDirection = '' | 'in' | 'out' | 'total';

@@ -39,9 +39,10 @@ const (
 
 	ServerDirectionDefault ServerDirectionMode = "default"
 
-	DirectionOut  DirectionMode = "out"
-	DirectionBoth DirectionMode = "both"
-	DirectionMax  DirectionMode = "max"
+	DirectionOut          DirectionMode = "out"
+	DirectionBoth         DirectionMode = "both"
+	DirectionMax          DirectionMode = "max"
+	DirectionMaxBucketP95 DirectionMode = "max_bucket_p95"
 )
 
 var (
@@ -131,12 +132,9 @@ func NormalizeServerDirectionMode(mode ServerDirectionMode) (ServerDirectionMode
 	switch mode {
 	case ServerDirectionDefault:
 		return ServerDirectionDefault, true
-	case ServerDirectionMode(DirectionOut):
-		return ServerDirectionMode(DirectionOut), true
-	case ServerDirectionMode(DirectionBoth):
-		return ServerDirectionMode(DirectionBoth), true
-	case ServerDirectionMode(DirectionMax):
-		return ServerDirectionMode(DirectionMax), true
+	case ServerDirectionMode(DirectionOut), ServerDirectionMode(DirectionBoth),
+		ServerDirectionMode(DirectionMax), ServerDirectionMode(DirectionMaxBucketP95):
+		return mode, true
 	default:
 		return ServerDirectionDefault, false
 	}
@@ -209,12 +207,8 @@ func SettingsWithServerCycle(settings Settings, cycle ServerCycleSettings) (Sett
 
 func NormalizeDirectionMode(mode DirectionMode) (DirectionMode, bool) {
 	switch mode {
-	case DirectionOut:
-		return DirectionOut, true
-	case DirectionBoth:
-		return DirectionBoth, true
-	case DirectionMax:
-		return DirectionMax, true
+	case DirectionOut, DirectionBoth, DirectionMax, DirectionMaxBucketP95:
+		return mode, true
 	default:
 		return DirectionOut, false
 	}

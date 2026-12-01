@@ -86,7 +86,7 @@ func statViewFrom(stat trafficstore.TrafficStat) statView {
 		InPeakBytesPerSec:       stat.InPeakBytesPerSec,
 		OutPeakBytesPerSec:      stat.OutPeakBytesPerSec,
 		SelectedBytes:           stat.SelectedBytes,
-		SelectedP95BytesPerSec:  p95Value(stat, stat.SelectedP95BytesPerSec),
+		SelectedP95BytesPerSec:  stat.SelectedP95BytesPerSec,
 		SelectedPeakBytesPerSec: stat.SelectedPeakBytesPerSec,
 		SelectedBytesDirection:  string(stat.SelectedBytesDirection),
 		SelectedP95Direction:    string(stat.SelectedP95Direction),

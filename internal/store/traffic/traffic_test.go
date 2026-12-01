@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"dash/internal/model"
+	pgtest "dash/internal/testutil/postgres"
 )
 
 func mustRule(t testing.TB, mode BillingCycleMode, day int, anchor string, loc *time.Location) cycleRule {
@@ -822,7 +823,7 @@ func TestTrafficBillingSelection(t *testing.T) {
 				if stat.OutP95BytesPerSec != 95 || stat.InP95BytesPerSec != 1095 {
 					t.Fatalf("p95 = in %v out %v, want in 1095 out 95", stat.InP95BytesPerSec, stat.OutP95BytesPerSec)
 				}
-				if stat.SelectedP95BytesPerSec != stat.OutP95BytesPerSec || stat.SelectedP95Direction != TrafficDirectionOutKey {
+				if stat.SelectedP95BytesPerSec == nil || *stat.SelectedP95BytesPerSec != stat.OutP95BytesPerSec || stat.SelectedP95Direction != TrafficDirectionOutKey {
 					t.Fatalf("selected p95 = %v/%s, want outbound %v", stat.SelectedP95BytesPerSec, stat.SelectedP95Direction, stat.OutP95BytesPerSec)
 				}
 				if stat.SelectedPeakBytesPerSec != stat.OutPeakBytesPerSec || stat.SelectedPeakDirection != TrafficDirectionOutKey {
@@ -840,7 +841,7 @@ func TestTrafficBillingSelection(t *testing.T) {
 				if stat.BothP95BytesPerSec != 1190 {
 					t.Fatalf("both p95 = %v, want 1190", stat.BothP95BytesPerSec)
 				}
-				if stat.SelectedP95BytesPerSec != stat.BothP95BytesPerSec || stat.SelectedP95Direction != TrafficDirectionTotal {
+				if stat.SelectedP95BytesPerSec == nil || *stat.SelectedP95BytesPerSec != stat.BothP95BytesPerSec || stat.SelectedP95Direction != TrafficDirectionTotal {
 					t.Fatalf("selected p95 = %v/%s, want total %v", stat.SelectedP95BytesPerSec, stat.SelectedP95Direction, stat.BothP95BytesPerSec)
 				}
 				if stat.SelectedPeakBytesPerSec != stat.BothPeakBytesPerSec || stat.SelectedPeakDirection != TrafficDirectionTotal {
@@ -855,7 +856,7 @@ func TestTrafficBillingSelection(t *testing.T) {
 				if stat.SelectedBytes != stat.InBytes || stat.SelectedBytesDirection != TrafficDirectionInKey {
 					t.Fatalf("selected bytes = %d/%s, want inbound %d", stat.SelectedBytes, stat.SelectedBytesDirection, stat.InBytes)
 				}
-				if stat.SelectedP95BytesPerSec != stat.InP95BytesPerSec || stat.SelectedP95Direction != TrafficDirectionInKey {
+				if stat.SelectedP95BytesPerSec == nil || *stat.SelectedP95BytesPerSec != stat.InP95BytesPerSec || stat.SelectedP95Direction != TrafficDirectionInKey {
 					t.Fatalf("selected p95 = %v/%s, want inbound %v", stat.SelectedP95BytesPerSec, stat.SelectedP95Direction, stat.InP95BytesPerSec)
 				}
 				if stat.SelectedPeakBytesPerSec != stat.InPeakBytesPerSec || stat.SelectedPeakDirection != TrafficDirectionInKey {
@@ -882,5 +883,85 @@ func TestTrafficBillingSelection(t *testing.T) {
 			}
 			tt.check(t, stat)
 		})
+	}
+}
+
+func TestIntegrationBucketMaxP95MonthlySnapshot(t *testing.T) {
+	db := pgtest.NewDB(t)
+	store := New(db)
+	ctx := t.Context()
+	ref := time.Now().UTC()
+	rule := mustRule(t, CycleCalendarMonth, 1, "", time.UTC)
+	cycle, err := rule.previous(mustCycle(t, CycleCalendarMonth, 1, "", time.UTC, ref))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := model.Server{Name: "p95", Hostname: "p95", Secret: "p95-secret"}
+	if err := db.Create(&server).Error; err != nil {
+		t.Fatalf("create server: %v", err)
+	}
+	rows := make([]trafficBucket, 100)
+	for i := range rows {
+		inRate, outRate := 10.0, 10.0
+		if i < 3 {
+			inRate = 100
+		} else if i < 6 {
+			outRate = 100
+		}
+		rows[i] = trafficBucket{
+			InBytes:            int64(inRate) * 300,
+			OutBytes:           int64(outRate) * 300,
+			InRateBytesPerSec:  inRate,
+			OutRateBytesPerSec: outRate,
+			InPeakBytesPerSec:  2 * inRate,
+			OutPeakBytesPerSec: 2 * outRate,
+			SampleCount:        1,
+		}
+	}
+	start := cycle.End.Add(-time.Duration(len(rows)) * trafficBucketSize)
+	stat, err := buildTrafficStat(rows, start, cycle.End, true, TrafficSnapshotSealed, DirectionMax, UsageBilling, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary := TrafficSummary{ServerID: server.ID, Iface: "eth0", UsageMode: UsageBilling, Cycle: cycle, Stat: stat}
+	query := TrafficMonthlyQuery{
+		ServerID: server.ID, Iface: "eth0", UsageMode: UsageBilling,
+		CycleMode: CycleCalendarMonth, BillingStartDay: 1, DirectionMode: DirectionMaxBucketP95,
+		P95Enabled: true, Location: time.UTC, Ref: ref, Period: TrafficPeriodPrev, Months: 1,
+	}
+	read := func() TrafficStat {
+		t.Helper()
+		got, err := store.TrafficMonthly(ctx, query)
+		if err != nil || len(got) != 1 {
+			t.Fatalf("TrafficMonthly() returned %d cycles, error %v", len(got), err)
+		}
+		return got[0].Stat
+	}
+
+	summary.Stat.MaxBucketP95BytesPerSec = nil
+	if err := store.saveTrafficMonthly(ctx, summary); err != nil {
+		t.Fatalf("save legacy snapshot: %v", err)
+	}
+	legacy := read()
+	if legacy.SelectedP95BytesPerSec != nil || legacy.InP95BytesPerSec != 10 || legacy.OutP95BytesPerSec != 10 {
+		t.Fatalf("legacy snapshot lost directional P95 or reported an unavailable bucket P95: %+v", legacy)
+	}
+
+	summary.Stat = stat
+	if err := store.saveTrafficMonthly(ctx, summary); err != nil {
+		t.Fatalf("update snapshot: %v", err)
+	}
+	bucket := read()
+	if bucket.SelectedP95BytesPerSec == nil || *bucket.SelectedP95BytesPerSec != 100 || bucket.SelectedP95Direction != "" {
+		t.Fatalf("bucket P95 or direction is incorrect: %+v", bucket)
+	}
+	query.DirectionMode = DirectionMax
+	directional := read()
+	if directional.SelectedP95BytesPerSec == nil || *directional.SelectedP95BytesPerSec != 10 {
+		t.Fatalf("directional P95 is incorrect: %+v", directional)
+	}
+	if bucket.SelectedBytes != 381000 || bucket.SelectedBytes != directional.SelectedBytes ||
+		bucket.SelectedPeakBytesPerSec != 200 || bucket.SelectedPeakBytesPerSec != directional.SelectedPeakBytesPerSec {
+		t.Fatalf("selected bytes or peak changed: bucket %+v, directional %+v", bucket, directional)
 	}
 }

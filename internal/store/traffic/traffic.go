@@ -125,10 +125,11 @@ type TrafficStat struct {
 	InP95BytesPerSec        float64
 	OutP95BytesPerSec       float64
 	BothP95BytesPerSec      float64
+	MaxBucketP95BytesPerSec *float64
 	InPeakBytesPerSec       float64
 	OutPeakBytesPerSec      float64
 	BothPeakBytesPerSec     float64
-	SelectedP95BytesPerSec  float64
+	SelectedP95BytesPerSec  *float64
 	SelectedPeakBytesPerSec float64
 	SelectedBytesDirection  TrafficDirection
 	SelectedP95Direction    TrafficDirection
@@ -386,33 +387,34 @@ func (s *Store) saveTrafficMonthly(ctx context.Context, summary TrafficSummary) 
 		sealedAt = &now
 	}
 	row := model.TrafficMonthly{
-		ServerID:            summary.ServerID,
-		Iface:               summary.Iface,
-		CycleMode:           string(summary.Cycle.Mode),
-		BillingStartDay:     int16(summary.Cycle.BillingStartDay),
-		Timezone:            summary.Cycle.Timezone,
-		CycleStart:          summary.Cycle.Start,
-		CycleEnd:            summary.Cycle.End,
-		Status:              string(summary.Stat.Status),
-		EffectiveStart:      summary.Stat.EffectiveStart,
-		EffectiveEnd:        summary.Stat.EffectiveEnd,
-		CoveredUntil:        summary.Stat.CoveredUntil,
-		GeneratedAt:         now,
-		SealedAt:            sealedAt,
-		InBytes:             summary.Stat.InBytes,
-		OutBytes:            summary.Stat.OutBytes,
-		P95Enabled:          summary.Stat.P95Status == TrafficP95Available,
-		InP95BytesPerSec:    summary.Stat.InP95BytesPerSec,
-		OutP95BytesPerSec:   summary.Stat.OutP95BytesPerSec,
-		BothP95BytesPerSec:  summary.Stat.BothP95BytesPerSec,
-		InPeakBytesPerSec:   summary.Stat.InPeakBytesPerSec,
-		OutPeakBytesPerSec:  summary.Stat.OutPeakBytesPerSec,
-		BothPeakBytesPerSec: summary.Stat.BothPeakBytesPerSec,
-		SampleCount:         int32(summary.Stat.SampleCount),
-		ExpectedSampleCount: int32(summary.Stat.ExpectedSampleCount),
-		CoverageRatio:       summary.Stat.CoverageRatio,
-		GapCount:            int32(summary.Stat.GapCount),
-		ResetCount:          int32(summary.Stat.ResetCount),
+		ServerID:                summary.ServerID,
+		Iface:                   summary.Iface,
+		CycleMode:               string(summary.Cycle.Mode),
+		BillingStartDay:         int16(summary.Cycle.BillingStartDay),
+		Timezone:                summary.Cycle.Timezone,
+		CycleStart:              summary.Cycle.Start,
+		CycleEnd:                summary.Cycle.End,
+		Status:                  string(summary.Stat.Status),
+		EffectiveStart:          summary.Stat.EffectiveStart,
+		EffectiveEnd:            summary.Stat.EffectiveEnd,
+		CoveredUntil:            summary.Stat.CoveredUntil,
+		GeneratedAt:             now,
+		SealedAt:                sealedAt,
+		InBytes:                 summary.Stat.InBytes,
+		OutBytes:                summary.Stat.OutBytes,
+		P95Enabled:              summary.Stat.P95Status == TrafficP95Available,
+		InP95BytesPerSec:        summary.Stat.InP95BytesPerSec,
+		OutP95BytesPerSec:       summary.Stat.OutP95BytesPerSec,
+		BothP95BytesPerSec:      summary.Stat.BothP95BytesPerSec,
+		MaxBucketP95BytesPerSec: summary.Stat.MaxBucketP95BytesPerSec,
+		InPeakBytesPerSec:       summary.Stat.InPeakBytesPerSec,
+		OutPeakBytesPerSec:      summary.Stat.OutPeakBytesPerSec,
+		BothPeakBytesPerSec:     summary.Stat.BothPeakBytesPerSec,
+		SampleCount:             int32(summary.Stat.SampleCount),
+		ExpectedSampleCount:     int32(summary.Stat.ExpectedSampleCount),
+		CoverageRatio:           summary.Stat.CoverageRatio,
+		GapCount:                int32(summary.Stat.GapCount),
+		ResetCount:              int32(summary.Stat.ResetCount),
 	}
 	return s.db.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns: []clause.Column{
@@ -436,6 +438,7 @@ func (s *Store) saveTrafficMonthly(ctx context.Context, summary TrafficSummary) 
 			"in_p95_bytes_per_sec",
 			"out_p95_bytes_per_sec",
 			"both_p95_bytes_per_sec",
+			"max_bucket_p95_bytes_per_sec",
 			"in_peak_bytes_per_sec",
 			"out_peak_bytes_per_sec",
 			"both_peak_bytes_per_sec",
@@ -721,6 +724,7 @@ func (s *Store) trafficMonthlySnapshot(ctx context.Context, q TrafficQuery, cycl
 		stat.InP95BytesPerSec = row.InP95BytesPerSec
 		stat.OutP95BytesPerSec = row.OutP95BytesPerSec
 		stat.BothP95BytesPerSec = row.BothP95BytesPerSec
+		stat.MaxBucketP95BytesPerSec = row.MaxBucketP95BytesPerSec
 	}
 	applyP95Status(&stat, q.UsageMode, row.P95Enabled)
 	if err := applyTrafficSelection(&stat, q.DirectionMode); err != nil {
@@ -926,9 +930,13 @@ func buildTrafficStat(rows []trafficBucket, start, end time.Time, cycleComplete 
 	stat := emptyTrafficStat(start, end, cycleComplete, status)
 	stat.P95Enabled = p95Enabled
 
-	inValues := make([]float64, 0, len(rows))
-	outValues := make([]float64, 0, len(rows))
-	bothValues := make([]float64, 0, len(rows))
+	var inValues, outValues, bothValues, maxValues []float64
+	if p95Enabled && len(rows) >= trafficMinP95Samples {
+		inValues = make([]float64, 0, len(rows))
+		outValues = make([]float64, 0, len(rows))
+		bothValues = make([]float64, 0, len(rows))
+		maxValues = make([]float64, 0, len(rows))
+	}
 	for _, row := range rows {
 		nextIn, inOK := addTrafficBytes(stat.InBytes, row.InBytes)
 		nextOut, outOK := addTrafficBytes(stat.OutBytes, row.OutBytes)
@@ -944,10 +952,11 @@ func buildTrafficStat(rows []trafficBucket, start, end time.Time, cycleComplete 
 		outRate := nonNegative(row.OutRateBytesPerSec)
 		if row.SampleCount > 0 {
 			stat.SampleCount++
-			if p95Enabled {
+			if inValues != nil {
 				inValues = append(inValues, inRate)
 				outValues = append(outValues, outRate)
 				bothValues = append(bothValues, inRate+outRate)
+				maxValues = append(maxValues, max(inRate, outRate))
 			}
 			inPeak := nonNegative(row.InPeakBytesPerSec)
 			outPeak := nonNegative(row.OutPeakBytesPerSec)
@@ -957,14 +966,16 @@ func buildTrafficStat(rows []trafficBucket, start, end time.Time, cycleComplete 
 		}
 	}
 
-	if p95Enabled && len(inValues) >= trafficMinP95Samples {
+	p95Available := len(inValues) >= trafficMinP95Samples
+	if p95Available {
 		stat.InP95BytesPerSec = p95DiscardTop(inValues)
 		stat.OutP95BytesPerSec = p95DiscardTop(outValues)
 		stat.BothP95BytesPerSec = p95DiscardTop(bothValues)
+		stat.MaxBucketP95BytesPerSec = new(p95DiscardTop(maxValues))
 	}
 	stat.CoverageRatio = coverageRatio(stat.SampleCount, stat.ExpectedSampleCount)
 	stat.DataComplete = trafficDataComplete(stat.SampleCount, stat.ExpectedSampleCount, stat.GapCount, stat.ResetCount)
-	applyP95Status(&stat, usage, p95Enabled && len(inValues) >= trafficMinP95Samples)
+	applyP95Status(&stat, usage, p95Available)
 	if err := applyTrafficSelection(&stat, direction); err != nil {
 		return TrafficStat{}, err
 	}
@@ -999,10 +1010,11 @@ func applyTrafficSelection(stat *TrafficStat, direction DirectionMode) error {
 	if stat.InBytes < 0 || stat.OutBytes < 0 {
 		return ErrTrafficDataOverflow
 	}
+	var selectedP95 float64
 	switch direction {
 	case DirectionOut:
 		stat.SelectedBytes = stat.OutBytes
-		stat.SelectedP95BytesPerSec = stat.OutP95BytesPerSec
+		selectedP95 = stat.OutP95BytesPerSec
 		stat.SelectedPeakBytesPerSec = stat.OutPeakBytesPerSec
 		stat.SelectedBytesDirection = TrafficDirectionOutKey
 		stat.SelectedP95Direction = TrafficDirectionOutKey
@@ -1013,26 +1025,32 @@ func applyTrafficSelection(stat *TrafficStat, direction DirectionMode) error {
 			return ErrTrafficDataOverflow
 		}
 		stat.SelectedBytes = total
-		stat.SelectedP95BytesPerSec = stat.BothP95BytesPerSec
+		selectedP95 = stat.BothP95BytesPerSec
 		stat.SelectedPeakBytesPerSec = stat.BothPeakBytesPerSec
 		stat.SelectedBytesDirection = TrafficDirectionTotal
 		stat.SelectedP95Direction = TrafficDirectionTotal
 		stat.SelectedPeakDirection = TrafficDirectionTotal
-	case DirectionMax:
+	case DirectionMax, DirectionMaxBucketP95:
 		stat.SelectedBytes, stat.SelectedBytesDirection = maxTrafficBytes(
 			stat.InBytes,
 			stat.OutBytes,
 		)
-		stat.SelectedP95BytesPerSec, stat.SelectedP95Direction = maxTrafficRate(
-			stat.InP95BytesPerSec,
-			stat.OutP95BytesPerSec,
-		)
+		if direction == DirectionMax {
+			selectedP95, stat.SelectedP95Direction = maxTrafficRate(stat.InP95BytesPerSec, stat.OutP95BytesPerSec)
+		}
 		stat.SelectedPeakBytesPerSec, stat.SelectedPeakDirection = maxTrafficRate(
 			stat.InPeakBytesPerSec,
 			stat.OutPeakBytesPerSec,
 		)
 	default:
 		return fmt.Errorf("invalid traffic direction mode %q", direction)
+	}
+	if stat.P95Status == TrafficP95Available {
+		if direction == DirectionMaxBucketP95 {
+			stat.SelectedP95BytesPerSec = stat.MaxBucketP95BytesPerSec
+		} else {
+			stat.SelectedP95BytesPerSec = new(selectedP95)
+		}
 	}
 	return nil
 }

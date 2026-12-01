@@ -10,6 +10,7 @@ import {
   clampBillingDay,
   cycleNeedsAnchorDate,
   cycleNeedsBillingStartDay,
+  isTrafficP95MaxMode,
   nodeTrafficDraftValid,
   nodeTrafficCycleModes,
   nodeTrafficDirectionModes,
@@ -21,6 +22,8 @@ import {
   nodeTrafficPatch,
   parseNodeTrafficCycleMode,
   parseNodeTrafficDirectionMode,
+  trafficP95MaxLabelKey,
+  trafficP95MaxModes,
   type NodeTrafficDraft,
 } from '@lib/trafficSettingsModel';
 import type { NodeRow } from '@app-types/admin';
@@ -54,6 +57,10 @@ const NodeTrafficSettingsModal: React.FC<Props> = ({ isOpen, node, saving, onClo
     setDraft((current) => nodeTrafficDraftWithCycleMode(current, mode));
   };
 
+  const setDirectionMode = (mode: NodeTrafficDraft['directionMode']) => {
+    setDraft((current) => ({ ...current, directionMode: mode }));
+  };
+
   const save = async () => {
     if (saving || !changed || !valid) return;
     const ok = await onSave(nodeTrafficPatch(draft, savedDraft));
@@ -71,7 +78,7 @@ const NodeTrafficSettingsModal: React.FC<Props> = ({ isOpen, node, saving, onClo
         onClose={onClose}
       />
       <ModalBody className="space-y-5">
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid items-start gap-4 sm:grid-cols-2">
           <div className="grid gap-1.5">
             <label
               htmlFor={`${titleId}-cycle-mode`}
@@ -96,7 +103,7 @@ const NodeTrafficSettingsModal: React.FC<Props> = ({ isOpen, node, saving, onClo
             </Select>
           </div>
 
-          <div className="grid gap-1.5">
+          <div className="grid min-w-0 gap-1.5">
             <label
               htmlFor={`${titleId}-direction-mode`}
               className="text-xs font-semibold uppercase tracking-wide text-(--theme-fg-muted)"
@@ -105,15 +112,11 @@ const NodeTrafficSettingsModal: React.FC<Props> = ({ isOpen, node, saving, onClo
             </label>
             <Select
               id={`${titleId}-direction-mode`}
-              value={draft.directionMode}
+              value={isTrafficP95MaxMode(draft.directionMode) ? 'max' : draft.directionMode}
               disabled={saving}
               onChange={(event) => {
                 const mode = parseNodeTrafficDirectionMode(event.target.value);
-                if (!mode) return;
-                setDraft((current) => ({
-                  ...current,
-                  directionMode: mode,
-                }));
+                if (mode) setDirectionMode(mode);
               }}
             >
               {nodeTrafficDirectionModes.map((mode) => (
@@ -122,6 +125,27 @@ const NodeTrafficSettingsModal: React.FC<Props> = ({ isOpen, node, saving, onClo
                 </option>
               ))}
             </Select>
+            {isTrafficP95MaxMode(draft.directionMode) && (
+              <label className="mt-2 grid min-w-0 gap-1.5">
+                <span className="text-xs font-semibold uppercase tracking-wide text-(--theme-fg-muted)">
+                  {t('traffic_p95_method')}
+                </span>
+                <Select
+                  value={draft.directionMode}
+                  disabled={saving}
+                  onChange={(event) => {
+                    const mode = parseNodeTrafficDirectionMode(event.target.value);
+                    if (mode && isTrafficP95MaxMode(mode)) setDirectionMode(mode);
+                  }}
+                >
+                  {trafficP95MaxModes.map((mode) => (
+                    <option key={mode} value={mode}>
+                      {t(trafficP95MaxLabelKey[mode])}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+            )}
           </div>
         </div>
 

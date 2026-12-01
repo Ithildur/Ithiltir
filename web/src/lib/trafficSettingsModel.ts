@@ -30,10 +30,10 @@ export const nodeTrafficCycleModes = [
 ] as const;
 export const trafficDirectionModes = ['out', 'both', 'max'] as const;
 export const nodeTrafficDirectionModes = ['default', ...trafficDirectionModes] as const;
+export const trafficP95MaxModes = ['max', 'max_bucket_p95'] as const;
 
 const nodeTrafficCycleModeSet = new Set<string>(nodeTrafficCycleModes);
-const trafficDirectionModeSet = new Set<string>(trafficDirectionModes);
-const nodeTrafficDirectionModeSet = new Set<string>(nodeTrafficDirectionModes);
+const trafficDirectionModeSet = new Set<string>([...trafficDirectionModes, ...trafficP95MaxModes]);
 
 export const nodeTrafficCycleLabelKey: Record<TrafficCycleMode, TranslationKey> = {
   calendar_month: 'traffic_cycle_calendar_month',
@@ -45,13 +45,17 @@ export const trafficDirectionLabelKey: Record<TrafficDirectionMode, TranslationK
   out: 'traffic_direction_out',
   both: 'traffic_direction_both',
   max: 'traffic_direction_max',
+  max_bucket_p95: 'traffic_p95_max_bucket',
 };
 
 export const nodeTrafficDirectionLabelKey: Record<NodeTrafficDirectionMode, TranslationKey> = {
   default: 'admin_node_direction_mode_default',
-  out: trafficDirectionLabelKey.out,
-  both: trafficDirectionLabelKey.both,
-  max: trafficDirectionLabelKey.max,
+  ...trafficDirectionLabelKey,
+};
+
+export const trafficP95MaxLabelKey: Record<(typeof trafficP95MaxModes)[number], TranslationKey> = {
+  max: 'traffic_p95_max_direction',
+  max_bucket_p95: 'traffic_p95_max_bucket',
 };
 
 export const parseNodeTrafficCycleMode = (value: string): TrafficCycleMode | null =>
@@ -61,7 +65,11 @@ export const parseTrafficDirectionMode = (value: string): TrafficDirectionMode |
   trafficDirectionModeSet.has(value) ? (value as TrafficDirectionMode) : null;
 
 export const parseNodeTrafficDirectionMode = (value: string): NodeTrafficDirectionMode | null =>
-  nodeTrafficDirectionModeSet.has(value) ? (value as NodeTrafficDirectionMode) : null;
+  value === 'default' ? value : parseTrafficDirectionMode(value);
+
+export const isTrafficP95MaxMode = (
+  mode: NodeTrafficDirectionMode,
+): mode is (typeof trafficP95MaxModes)[number] => mode === 'max' || mode === 'max_bucket_p95';
 
 export const defaultTrafficSettings: TrafficSettings = {
   guest_access_mode: 'disabled',

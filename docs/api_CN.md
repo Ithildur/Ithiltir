@@ -169,15 +169,15 @@ Node 设置 `ITHILTIR_NODE_TRANSPORT=http|grpc|auto` 选择传输，默认 `http
 
 - `GET /api/statistics/traffic/settings` 返回 `guest_access_mode`、`usage_mode`、`cycle_mode`、`billing_start_day`、`billing_anchor_date`、`billing_timezone` 和 `direction_mode`。其中账期字段仅用于兼容旧响应结构，固定表示应用时区中从 1 号开始的自然月，不再是可修改的全局默认值。
 - `PATCH /api/statistics/traffic/settings` 只接受 `guest_access_mode`、`usage_mode` 和 `direction_mode` 的局部更新。提交任意账期字段返回 `400 billing_cycle_is_per_node`；账期必须通过节点接口修改。Lite 切换为 Billing 时，后台 Facts 物化器从最近 30 分钟开始，`204` 响应不会等待物化完成；Lite 期间更早且仍在保留期内的节点事实可通过节点重建接口按需补齐。Billing 切换为 Lite 不等待运行中的重建任务；该任务会在下一分块检查时停止。成功返回 `204`。
-- 可修改字段的允许值：`guest_access_mode`: `disabled`、`by_node`；`usage_mode`: `lite`、`billing`；`direction_mode`: `out`、`both`、`max`。
-- 流量查询使用每个节点显式保存的账期字段。只有 `traffic_direction_mode=default` 会继承全局统计方向；`out`、`both`、`max` 仍是节点自己的方向覆盖。
+- 可修改字段的允许值：`guest_access_mode`: `disabled`、`by_node`；`usage_mode`: `lite`、`billing`；`direction_mode`: `out`、`both`、`max`、`max_bucket_p95`。
+- 流量查询使用每个节点显式保存的账期字段。只有 `traffic_direction_mode=default` 会继承全局统计方向，其余值均为节点覆盖。
 - `lite` 和 `billing` 模式都会使用有效账期作为月度边界；`billing` 额外启用日统计、P95、覆盖率、5 分钟事实和月度计费快照。
 - `GET /daily` 要求 `usage_mode=billing`，否则返回 `409 traffic_daily_requires_billing`。`period` 可选，允许 `current`、`previous`，省略时为 `current`。
 - `GET /monthly` 支持 `months` 和 `period`。`months` 必须在 1 到 24 之间，非法值返回 `400 invalid_request`；`period=current` 从本账期开始，`period=previous` 从上账期开始，省略时为 `current`。响应字段 `includes_current` 在 `period=current` 时为 `true`，在 `period=previous` 时为 `false`。
-- 统计方向用于选择计费视图：出站、入站加出站，或每项指标取入站/出站较大值。
+- `out` 取出站，`both` 取入站和出站之和，`max` 对每项指标取入站和出站中的较大值。`max_bucket_p95` 的总流量和峰值与 `max` 相同。计算 P95 时，每个有效的 5 分钟桶取入站、出站平均速率中的较大值，去掉最高的 5% 样本（数量向下取整），取剩余样本中的最大值。该模式省略 `selected_p95_direction`。
 - 流量 summary、daily、monthly 响应保留原始 `in_*` 和 `out_*` 字段，并通过 `selected_bytes`、`selected_p95_bytes_per_sec`、`selected_peak_bytes_per_sec` 及其方向字段暴露当前计费视图。
 - 客户端使用 `coverage_ratio`、`data_complete`、`gap_count` 和 `reset_count` 展示样本覆盖率和准确性提示。
-- 只有 `p95_status` 为 `available` 时，P95 字段才不是 `null`。
+- `p95_status` 为 `available` 时才会返回 P95 数值。在 `max_bucket_p95` 模式下，旧月度快照仍可返回已保存的入站和出站 P95，`selected_p95_bytes_per_sec` 可能为 `null`。
 
 ### 虚拟机当前快照
 
@@ -240,7 +240,7 @@ Guest Agent IP 通过可选 `ips` 数组返回，每台 VM 最多 1024 个不重
 
 - `GET /api/admin/nodes/` 包含 `traffic_p95_enabled`、`traffic_cycle_mode`、`traffic_billing_start_day`、`traffic_billing_anchor_date`、`traffic_billing_timezone`、`traffic_direction_mode`、`tags` 和 `version`。`tags` 始终是字符串数组。
 - `version.version` 是 Node 最后上报版本；缺失、非法或低于受支持节点版本下限时，`version.is_outdated` 为 true。上报的 Node 版本支持自动更新协议时，`version.supports_auto_update` 为 true；平台支持和打包更新资产是否可用会在请求升级时继续校验。
-- `PATCH /api/admin/nodes/{id}` 接受 `traffic_p95_enabled`、`tags` 和节点流量字段。非账期字段未提交时保持不变。节点账期字段是原子组：只要提交 `traffic_cycle_mode`、`traffic_billing_start_day`、`traffic_billing_anchor_date` 或 `traffic_billing_timezone` 中任意一个字段，就必须同时提交 `traffic_cycle_mode` 和该模式使用的全部字段，否则返回 `400 invalid_traffic_cycle_settings`。账期和统计方向变更立即生效；账期改变时，该节点受影响的月度派生数据会失效，并在后台从新旧当前账期较早的起点局部重算仍在保留期内的网卡 raw。局部重算期间只暂停该节点的 Lite 实时累计，不会回退全局进度或阻塞其他节点；受影响节点在追平前可能暂时没有当前账期统计或只显示部分覆盖。`calendar_month` 使用 `traffic_billing_timezone`；`clamp_to_month_end` 使用 `traffic_billing_start_day` 和 `traffic_billing_timezone`；`whmcs_compatible` 使用 `traffic_billing_anchor_date` 和 `traffic_billing_timezone`，`traffic_billing_start_day` 由锚点日期推导。兼容旧客户端的输入别名 `default` 仍可在不带账期字段时提交，但会保存为从 1 号开始的显式 `calendar_month`。`tags` 接受字符串数组；值会 trim，空值和重复值会被删除，`[]` 表示清空标签。响应中的 `traffic_cycle_mode` 只包含 `calendar_month`、`whmcs_compatible`、`clamp_to_month_end`；`traffic_direction_mode` 允许 `default`、`out`、`both`、`max`。
+- `PATCH /api/admin/nodes/{id}` 接受 `traffic_p95_enabled`、`tags` 和节点流量字段。非账期字段未提交时保持不变。节点账期字段是原子组：只要提交 `traffic_cycle_mode`、`traffic_billing_start_day`、`traffic_billing_anchor_date` 或 `traffic_billing_timezone` 中任意一个字段，就必须同时提交 `traffic_cycle_mode` 和该模式使用的全部字段，否则返回 `400 invalid_traffic_cycle_settings`。账期和统计方向变更立即生效；账期改变时，该节点受影响的月度派生数据会失效，并在后台从新旧当前账期较早的起点局部重算仍在保留期内的网卡 raw。局部重算期间只暂停该节点的 Lite 实时累计，不会回退全局进度或阻塞其他节点；受影响节点在追平前可能暂时没有当前账期统计或只显示部分覆盖。`calendar_month` 使用 `traffic_billing_timezone`；`clamp_to_month_end` 使用 `traffic_billing_start_day` 和 `traffic_billing_timezone`；`whmcs_compatible` 使用 `traffic_billing_anchor_date` 和 `traffic_billing_timezone`，`traffic_billing_start_day` 由锚点日期推导。兼容旧客户端的输入别名 `default` 仍可在不带账期字段时提交，但会保存为从 1 号开始的显式 `calendar_month`。`tags` 接受字符串数组；值会 trim，空值和重复值会被删除，`[]` 表示清空标签。响应中的 `traffic_cycle_mode` 只包含 `calendar_month`、`whmcs_compatible`、`clamp_to_month_end`；`traffic_direction_mode` 允许 `default`、`out`、`both`、`max`、`max_bucket_p95`。
 - `PATCH /api/admin/nodes/{id}` 会 trim `secret`；字段必须包含 8–128 个 Unicode 字符，否则返回 `400 invalid_secret`。提交的 `secret` 已属于其他节点时返回 `409 duplicate_secret`。
 - 提交的节点 `name` 会 trim，必须包含 1 到 64 个 Unicode 字符且不得含控制字符；非法值返回 `400 invalid_name`。
 - `GET /api/admin/nodes/deploy` 在 `scripts` 下返回各平台的 `url` 和 `command_prefix`；把节点 secret 追加到 `command_prefix` 后就是可直接执行的一行安装命令。
