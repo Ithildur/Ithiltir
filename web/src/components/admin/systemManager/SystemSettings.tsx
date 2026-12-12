@@ -518,7 +518,7 @@ const SystemSettings: React.FC = () => {
         />
       )}
 
-      {activeTab === 'themes' && <ThemeManager enabled confirmAction={confirmAction} />}
+      {activeTab === 'themes' && <ThemeManager confirmAction={confirmAction} />}
     </div>
   );
 };

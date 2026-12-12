@@ -98,6 +98,7 @@ The admin password is supplied through `monitor_dash_pwd` and must contain at le
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `/theme/active.css`           | resolved theme CSS; missing or broken configured themes return empty override CSS for the frontend default |
 | `/theme/active.json`          | resolved theme manifest; the default and fallback default return 404                                       |
+| `/theme/runtime.json`         | public GET and HEAD for the active theme layout and styles, with `Cache-Control: no-store`                 |
 | `/theme/preview/{id}.png`     | theme preview image                                                                                        |
 | `/theme-bootstrap.js`         | theme bootstrap script with fixed `Cache-Control: no-store`                                                |
 | `/deploy/linux/install.sh`    | Linux Node install script                                                                                  |
@@ -105,6 +106,10 @@ The admin password is supplied through `monitor_dash_pwd` and must contain at le
 | `/deploy/windows/install.ps1` | Windows Node install script                                                                                |
 | `/deploy/*`                   | packaged node release assets; requires `X-Node-Secret` or a temporary `upgrade_token`                      |
 | `/`                           | SPA                                                                                                        |
+
+`GET /theme/runtime.json` returns `200` with `{ "manifest": {...}, "css": "..." }` from one resolution, using the formats of `/theme/active.json` and `/theme/active.css`. An enabled administrator stylesheet adds the string `custom_css`. For the default skin or a missing or broken package, the response has `manifest: null` and `css: ""` when overrides are enabled, otherwise it is an empty `204`. Storage failures return `503`. HEAD omits the body.
+
+Public `GET` and `HEAD /theme/assets/{id}.{sha256}.{filename}` serve installed images with the image media type, `X-Content-Type-Options: nosniff` and `Cache-Control: public, max-age=31536000, immutable`. Missing images and digest mismatches return `404`. Read failures return `500`.
 
 ## Node reporting and updates
 
@@ -295,9 +300,11 @@ The dashboard PVE system icon links to `/pve/{id}` for authorized viewers. Guest
 
 ### Admin Themes
 
-- `GET /api/admin/system/themes/` returns readable built-in and custom packages. Each item includes `id`, `name`, `version`, `author`, `description`, `skin`, `format_version`, `deprecated`, `built_in`, `active`, `deletable`, `missing`, `broken`, `has_preview`, `created_at`, and `updated_at`. Current packages report `format_version=1` and `deprecated=true`.
-- Theme package format v1 is frozen and deprecated without a removal date. Existing v1 packages remain uploadable, applicable, and runnable. V1 accepts no new CSS syntax, file types, or skin capabilities; additional capabilities require a distinct format version.
-- Theme manifests require `skin.admin.shell`, `skin.admin.frame`, `skin.dashboard.summary`, and `skin.dashboard.density`. Missing or unknown values reject the package.
+- `GET /api/admin/system/themes/` returns readable built-in and custom packages. Each item includes `id`, `name`, `version`, `author`, `description`, `layout`, `format_version`, `deprecated`, `built_in`, `active`, `deletable`, `missing`, `broken`, `has_preview`, `created_at`, and `updated_at`. Current packages report `format_version=2` and `deprecated=false`.
+- Packing, upload and runtime require explicit numeric `format_version: 2`. Missing or unsupported versions return `400 invalid_theme_package` on upload. Manifest responses include `format_version`.
+- `tokens.css` declares semantic tokens. `recipes.css` accepts only [documented component properties](theme-variables.md#recipescss). Both files allow only `:root` and `:root.dark`. Functions are allowlisted. Use `theme-asset("file.webp")` for PNG, JPEG or WebP files in `assets/`. See the [author guide](themes.md) for limits.
+- Authenticated administrators read the separate override configuration with `GET /api/admin/system/theme-css` and replace it with `PUT`. The body is `{ "enabled": false, "css": "" }`. Both fields are required. CSS is limited to 128 KiB and must contain non-whitespace text when enabled. Success returns `204` for PUT, invalid fields return `400 invalid_fields`, and storage failures return `500 theme_storage_unavailable`. Enabled CSS is public.
+- A v2 manifest requires a `layout` object. Use `{}` for the defaults. `/theme/active.json`, the `manifest` in `/theme/runtime.json` and the admin list and upload responses include the resolved `layout`. `layout.admin` contains `navigation` and `frame`. `layout.dashboard` contains `summary`, `density`, `navigation`, `width`, `regions` and `nodes`. `nodes` contains `view`, `details`, `metrics` and `regions`. Invalid layouts return `400 invalid_theme_package` on upload. See [choices and defaults](themes.md).
 - Theme CSS accepts custom-property declarations only. A package is rejected when CSS is not valid UTF-8, exceeds 1 MiB per file, contains more than 1024 declarations, uses a custom-property name longer than 128 bytes, uses a value longer than 4096 Unicode characters, or contains `!important` or resource-capable functions such as `url()`, `image-set()`, `src()`, or `expression()`. Validation parses CSS strings, escapes, and function tokens; those words remain legal inside quoted text, while escaped function names cannot bypass the restriction.
 - `POST /api/admin/system/themes/upload` accepts one `file` part whose ZIP payload is at most 20 MiB. The complete multipart request is capped at 21 MiB, leaving 1 MiB for boundaries, headers, and other framing overhead. Dash gives this upload route a maximum five-minute request-read and response-write window.
 - The configured active theme ID remains selected even when its package is missing or broken. Runtime falls back to the frontend's built-in default skin; the list exposes a synthetic `missing` or `broken` item and returns `X-Dash-Warning: theme_active_missing` or `X-Dash-Warning: theme_active_broken` so the package can be uploaded again or another skin can be selected.

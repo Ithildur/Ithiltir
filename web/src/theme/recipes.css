@@ -1,0 +1,117 @@
+:root {
+  /* initial lets each surface keep its own fallback until the theme overrides it. */
+  --card-bg: initial;
+  --card-radius: initial;
+  --card-border: initial;
+  --card-shadow: var(--shadow-panel);
+  --card-backdrop: initial;
+  --button-radius: var(--radius-control);
+  --button-primary-bg: var(--theme-bg-success-emphasis);
+  --button-primary-fg: var(--theme-fg-on-emphasis);
+  --button-primary-hover: var(--theme-fg-success);
+  --button-primary-active: var(--theme-fg-success);
+  --button-secondary-bg: var(--theme-bg-muted);
+  --button-secondary-hover: var(--theme-bg-muted);
+  --button-secondary-active: var(--theme-bg-button-secondary-active);
+  --button-shadow: 0 1px 0 var(--theme-control-shadow), inset 0 1px 0 var(--theme-control-inset);
+  --button-secondary-shadow:
+    0 1px 0 var(--theme-control-shadow-subtle), inset 0 1px 0 var(--theme-control-inset-strong);
+  --button-danger-shadow: var(--button-shadow);
+  --button-danger-hover: var(--theme-bg-button-danger-hover);
+  --button-danger-active: var(--theme-bg-button-danger-active);
+  --button-danger-bg: var(--theme-bg-danger-emphasis);
+  --button-border: var(--theme-control-border);
+  --input-bg: color-mix(in oklab, var(--theme-surface-info) 70%, transparent);
+  --input-border: var(--theme-border-subtle);
+  --input-radius: 0.375rem;
+  --input-focus: var(--theme-bg-accent-emphasis);
+  --modal-bg: var(--theme-bg-default);
+  --modal-radius: var(--radius-panel);
+  --modal-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.25);
+  --table-bg: var(--theme-bg-default);
+  --table-head-bg: var(--theme-bg-muted);
+  --table-head-fg: var(--theme-fg-default);
+  --table-border: var(--theme-border-subtle);
+  --dashboard-max-width: 102.5rem;
+  --dashboard-bg: var(--theme-bg-muted);
+  --dashboard-image: var(--theme-page-image);
+  --dashboard-summary-bg: var(--theme-bg-default);
+  --dashboard-throughput-column: auto;
+  --dashboard-server-bg: var(--theme-bg-default);
+  --dashboard-server-radius: var(--radius-panel);
+  --login-card-bg: var(--theme-surface-overlay);
+  --login-card-radius: 1rem;
+  --admin-image: var(--theme-page-image);
+
+  --primitive-btn-ring-offset: var(--theme-bg-default);
+  --primitive-btn-focus-ring: #0969da;
+  --primitive-btn-icon-size: 2.25rem;
+  --primitive-btn-icon-radius: 9999px;
+  --primitive-btn-icon-border: var(--theme-border-default);
+  --primitive-btn-icon-bg: rgb(255 255 255 / 0.8);
+  --primitive-btn-icon-shadow: 0 1px 2px rgb(15 23 42 / 0.08);
+  --primitive-btn-icon-fg: var(--theme-fg-default);
+  --primitive-btn-icon-hover-border: rgb(9 105 218 / 0.4);
+  --primitive-btn-icon-hover-bg: rgb(255 255 255 / 0.92);
+  --primitive-btn-icon-hover-fg: #0969da;
+  --primitive-btn-icon-danger-fg: var(--theme-bg-danger-emphasis);
+  --primitive-btn-icon-danger-hover-border: var(--theme-border-danger-hover);
+  --primitive-btn-icon-danger-hover-bg: var(--theme-bg-danger-muted);
+
+  --primitive-icon-ghost-size: 2rem;
+  --primitive-icon-ghost-radius: 0.375rem;
+  --primitive-icon-ghost-border: transparent;
+  --primitive-icon-ghost-bg: transparent;
+  --primitive-icon-ghost-fg: var(--theme-fg-muted);
+  --primitive-icon-ghost-hover-border: var(--theme-border-default);
+  --primitive-icon-ghost-hover-bg: var(--theme-bg-muted);
+  --primitive-icon-ghost-hover-fg: var(--theme-fg-default);
+
+  --primitive-menu-pop-width: 20rem;
+  --primitive-menu-pop-radius: 0.75rem;
+  --primitive-menu-pop-border: var(--theme-border-default);
+  --primitive-menu-pop-bg: var(--theme-bg-default);
+  --primitive-menu-pop-shadow:
+    0 20px 25px -5px rgb(226 232 240 / 0.5), 0 8px 10px -6px rgb(226 232 240 / 0.5);
+
+  --primitive-menu-head-min-height: 3rem;
+  --primitive-menu-head-padding-y: 0.5rem;
+  --primitive-menu-head-padding-x: 1rem;
+  --primitive-menu-item-min-height: 2rem;
+  --primitive-menu-item-radius: 0.375rem;
+  --primitive-menu-item-padding-y: 0.375rem;
+  --primitive-menu-item-padding-x: 0.5rem;
+  --primitive-menu-item-fg: var(--theme-fg-default);
+  --primitive-menu-item-hover-bg: var(--theme-bg-muted);
+}
+
+:root.dark {
+  --button-secondary-bg: var(--theme-canvas-muted);
+  --button-secondary-hover: var(--theme-border-default);
+  --button-primary-active: var(--button-primary-bg);
+  --button-shadow: 0 0 0 1px var(--theme-border-translucent);
+  --button-secondary-shadow: var(--button-shadow);
+  --button-danger-shadow:
+    0 1px 0 var(--theme-border-translucent), inset 0 1px 0 var(--theme-control-inset);
+  --button-border: var(--theme-border-translucent);
+  --input-bg: var(--theme-bg-default);
+  --input-border: var(--theme-border-default);
+  --modal-bg: var(--theme-bg-inset);
+  --table-head-bg: var(--theme-canvas-subtle);
+  --table-border: var(--theme-border-default);
+  --dashboard-bg: var(--theme-bg-default);
+
+  --primitive-btn-focus-ring: var(--theme-fg-accent);
+  --primitive-btn-icon-bg: rgb(1 4 9 / 0.82);
+  --primitive-btn-icon-shadow: 0 1px 2px rgb(0 0 0 / 0.28);
+  --primitive-btn-icon-hover-border: rgb(68 147 248 / 0.42);
+  --primitive-btn-icon-hover-bg: rgb(13 17 23 / 0.95);
+  --primitive-btn-icon-hover-fg: var(--theme-fg-accent);
+
+  --primitive-icon-ghost-hover-bg: var(--theme-canvas-subtle);
+
+  --primitive-menu-pop-shadow:
+    0 20px 25px -5px rgb(0 0 0 / 0.45), 0 8px 10px -6px rgb(0 0 0 / 0.35);
+
+  --primitive-menu-item-hover-bg: var(--theme-canvas-subtle);
+}

@@ -1,0 +1,105 @@
+:root {
+  /* Shared palette for controls, charts and focus states. */
+  --local-ice: #056975;
+  --local-rim: rgb(255 255 255 / 86%);
+  --local-glass: rgb(250 254 255 / 78%);
+  --local-mist: rgb(122 226 215 / 54%);
+  --local-indigo: rgb(153 162 243 / 36%);
+
+  --radius-panel: 1rem;
+  --radius-control: 0.625rem;
+  --surface-blur: 16px;
+  --shadow-panel: 0 6px 22px -10px rgb(23 66 99 / 21%), inset 0 1px var(--local-rim);
+
+  --theme-page-bg: #e8f3f8;
+  --theme-page-image:
+    radial-gradient(ellipse at 0% 0%, var(--local-mist), transparent 58%),
+    radial-gradient(ellipse at 95% 90%, var(--local-indigo), transparent 64%),
+    linear-gradient(145deg, var(--theme-page-bg), var(--theme-bg-muted));
+  --theme-admin-page-grid: none;
+  --theme-login-page-gradient-light: var(--theme-page-image);
+  --theme-login-page-gradient-dark: var(--theme-page-image);
+  --theme-login-page-grid: none;
+  --theme-login-submit-gradient: linear-gradient(105deg, #056975, #125e86);
+  --theme-login-submit-gradient-hover: linear-gradient(105deg, #05545e, #134965);
+
+  --theme-bg-default: #f7fbfe;
+  --theme-bg-inset: #e2f1f5;
+  --theme-bg-muted: #e6eef8;
+  --theme-fg-strong: #092f42;
+  --theme-fg-default: #153747;
+  --theme-fg-muted: #415e70;
+  --theme-fg-subtle: #50697a;
+  --theme-fg-neutral: var(--theme-fg-muted);
+  --theme-fg-accent: var(--local-ice);
+  --theme-fg-interactive: var(--local-ice);
+  --theme-fg-info: var(--local-ice);
+  --theme-fg-interactive-strong: var(--local-ice);
+  --theme-fg-interactive-hover: var(--local-ice);
+  --theme-bg-accent-emphasis: #056975;
+  --theme-bg-interactive-emphasis: var(--theme-bg-accent-emphasis);
+  --theme-bg-accent-muted: #ccefee;
+  --theme-bg-interactive-muted: var(--theme-bg-accent-muted);
+  --theme-border-underline-nav-active: var(--local-ice);
+  --theme-border-interactive-hover: var(--local-ice);
+  --theme-focus-ring: var(--local-ice);
+  --theme-focus-ring-offset: var(--theme-bg-default);
+
+  --theme-border-default: #b7d2de;
+  --theme-border-subtle: #ccdfe9;
+  --theme-border-muted: #dbe9ef;
+  --theme-surface-control: var(--local-glass);
+  --theme-surface-control-strong: var(--theme-bg-default);
+  --theme-surface-overlay: var(--local-glass);
+  --theme-surface-panel: var(--theme-bg-default);
+  --theme-surface-row-hover: var(--theme-bg-muted);
+
+  --theme-chart-grid: var(--theme-border-subtle);
+  --theme-chart-fill: color-mix(in srgb, var(--local-ice) 14%, transparent);
+  --theme-chart-selection-bg: var(--theme-chart-fill);
+  --theme-chart-selection-border: var(--local-ice);
+  --theme-fg-success: #09604e;
+  --theme-bg-success-emphasis: #08735e;
+  --theme-fg-success-on-muted: var(--theme-fg-success);
+  --theme-bg-success-subtle: #def5ec;
+  --theme-border-success-muted: #9cdcca;
+  --theme-fg-success-muted: #0b8a71;
+  --theme-fg-danger: #ae2b48;
+  --theme-bg-danger-emphasis: #b43251;
+  --theme-bg-button-danger-hover: #96213c;
+  --theme-bg-button-danger-active: #7f1831;
+  --theme-border-danger-muted: #efb7c8;
+  --theme-fg-warning: var(--theme-fg-warning-muted);
+  --theme-fg-warning-strong: var(--theme-fg-warning-muted);
+  --theme-fg-warning-muted: #b86b00;
+}
+
+:root.dark {
+  --local-ice: #7fe4df;
+  --local-rim: rgb(176 226 247 / 17%);
+  --local-glass: rgb(15 34 52 / 85%);
+  --local-mist: rgb(0 136 145 / 32%);
+  --local-indigo: rgb(83 80 191 / 34%);
+  --shadow-panel: 0 9px 22px -12px rgb(1 6 17 / 65%), inset 0 1px var(--local-rim);
+
+  --theme-page-bg: #081827;
+  --theme-bg-default: #102438;
+  --theme-bg-inset: #081726;
+  --theme-bg-muted: #16243f;
+  --theme-canvas-subtle: #132c40;
+  --theme-canvas-muted: #223b50;
+  --theme-fg-strong: #f3fbff;
+  --theme-fg-default: #e3f3ff;
+  --theme-fg-muted: #afc9d9;
+  --theme-fg-subtle: #9bb6c9;
+  --theme-bg-accent-muted: #143f50;
+  --theme-border-default: #34556b;
+  --theme-border-subtle: #2b4c61;
+  --theme-border-muted: #203c53;
+  --theme-fg-success: #79e5bf;
+  --theme-border-success-muted: #28665e;
+  --theme-border-danger-muted: #734058;
+  --theme-fg-success-muted: #56d6b1;
+  --theme-fg-danger: #ff92a7;
+  --theme-fg-warning-muted: #ffca75;
+}

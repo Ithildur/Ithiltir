@@ -6,43 +6,45 @@ export type AdminConsoleTab = 'nodes' | 'groups' | 'alerts' | 'system';
 
 export type ISODateString = string;
 
-export type ThemeShell = 'sidebar' | 'topbar';
-export type ThemeFrame = 'layered' | 'flat';
-export type ThemeSummary = 'cards' | 'strip';
-export type ThemeDensity = 'comfortable' | 'compact';
-
-interface ThemeAdminSpec {
-  shell: ThemeShell;
-  frame: ThemeFrame;
+export const nodeViews = ['grid', 'list', 'table'] as const;
+export const nodeDetails = ['flip', 'expand', 'drawer', 'modal', 'page'] as const;
+export type NodeViewMode = (typeof nodeViews)[number];
+export type NodeDetailMode = (typeof nodeDetails)[number];
+export type NodeRegion = 'identity' | 'metrics' | 'network' | 'load' | 'uptime' | 'actions';
+export interface NodeLayout {
+  view: NodeViewMode;
+  details: NodeDetailMode;
+  metrics: 'ring' | 'bar' | 'number' | 'trend';
+  regions: NodeRegion[];
+}
+export interface ThemeDashboardSpec {
+  navigation: 'topbar' | 'floating' | 'sidebar';
+  width: 'contained' | 'fluid';
+  regions: ('summary' | 'group-filter' | 'nodes')[];
+  nodes: NodeLayout;
+  summary: 'cards' | 'strip' | 'hidden';
+  density: 'comfortable' | 'compact';
 }
 
-interface ThemeDashboardSpec {
-  summary: ThemeSummary;
-  density: ThemeDensity;
-}
-
-export interface ThemeSpec {
-  admin: ThemeAdminSpec;
+export interface ThemeLayout {
+  admin: {
+    navigation: 'sidebar' | 'topbar';
+    frame: 'layered' | 'flat';
+  };
   dashboard: ThemeDashboardSpec;
 }
 
 export interface ThemeManifest {
+  format_version: 2;
   id: string;
   name: string;
   version: string;
   author: string;
   description: string;
-  skin: ThemeSpec;
+  layout: ThemeLayout;
 }
 
-export interface ThemePackage {
-  id: string;
-  name: string;
-  version: string;
-  author: string;
-  description: string;
-  skin: ThemeSpec;
-  format_version: 1;
+export interface ThemePackage extends ThemeManifest {
   deprecated: boolean;
   built_in: boolean;
   active: boolean;

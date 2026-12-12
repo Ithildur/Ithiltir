@@ -431,6 +431,17 @@ export const runDashUpdate = (
     timeoutMs: dashUpdateStartTimeoutMs,
   });
 
+export interface ThemeOverrides {
+  enabled: boolean;
+  css: string;
+}
+
+export const fetchThemeOverrides = (signal: AbortSignal) =>
+  apiFetch<ThemeOverrides>('/admin/system/theme-css', { signal });
+
+export const saveThemeOverrides = (overrides: ThemeOverrides) =>
+  apiFetch('/admin/system/theme-css', { method: 'PUT', json: overrides, responseType: 'empty' });
+
 export const fetchThemePackages = (params: { signal?: AbortSignal } = {}) =>
   apiFetch<ThemePackage[]>('/admin/system/themes', {
     method: 'GET',

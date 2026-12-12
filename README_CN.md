@@ -73,6 +73,8 @@ AArch64 机器使用 `ARCH=arm64`。受支持的 Debian/Ubuntu 系统可由安�
 
 ## 文档
 
+访问 `/theme-studio` 编辑和预览主题。Dash 仅支持 v2 主题包。运行 `dash pack-theme -src web/src/theme/starter -out frost.zip` 可打包[示例主题](web/src/theme/starter)。迁移、图片和恢复方式见[主题制作指南](docs/themes_CN.md)。
+
 [在线文档](https://www.ithiltir.dev/)
 
 | 文档 | 内容 |
@@ -80,6 +82,7 @@ AArch64 机器使用 `ARCH=arm64`。受支持的 Debian/Ubuntu 系统可由安�
 | [快速开始](https://www.ithiltir.dev/docs/QuickStart) | 安装 Dash 并接入第一个节点 |
 | [安装部署](https://www.ithiltir.dev/docs/Install) | 生产部署、反向代理、平台和升级 |
 | [运维](https://www.ithiltir.dev/docs/Operations) | 备份、保留期、容量、安全和排错 |
+| [主题开发](https://www.ithiltir.dev/docs/Guides/ThemeAuthoring) · [格式参考](https://www.ithiltir.dev/docs/Reference/ThemePackage) | 工作台、布局、样式和打包 |
 | [站点品牌](https://www.ithiltir.dev/docs/Config/Themes#站点品牌) | 站点 Logo、网页标题和顶部栏文字 |
 | [架构](docs/architecture_CN.md) | 运行边界、数据流、存储、告警和更新 |
 | [API](docs/api_CN.md) | HTTP 路径和上报契约 |

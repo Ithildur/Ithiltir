@@ -1,55 +1,35 @@
+import { create } from 'zustand';
 import type { ThemeManifest } from '@app-types/admin';
 import type { ThemeMode } from '@app-types/theme';
-import {
-  defaultThemeManifest,
-  getThemeManifest,
-  refreshThemeManifest,
-  resolveThemeManifest,
-} from '@lib/themePackageRuntime';
-import { create } from 'zustand';
-import { readThemeMode } from './themeModeBridge';
-import { createSeqGate } from '@utils/seqGate';
+import { apiControlTimeoutMs } from '@lib/api';
+import { defaultThemeManifest, fetchActiveTheme } from '@lib/themePackageRuntime';
+import { createSeqGate, runLatestLoad } from '@utils/seqGate';
 
 interface ThemeState {
   themeMode: ThemeMode;
   themeManifest: ThemeManifest;
+  // null while starting up, empty when using the built-in default.
+  themeCSS: string | null;
+  customCSS: string;
   setThemeMode: (mode: ThemeMode) => void;
 }
 
 export const useThemeStore = create<ThemeState>()((set) => ({
-  themeMode: 'system',
+  themeMode: window.__initialThemeMode ?? 'system',
   themeManifest: defaultThemeManifest,
-  setThemeMode: (themeMode) => set({ themeMode }),
+  themeCSS: null,
+  customCSS: '',
+  setThemeMode: (themeMode) => {
+    document.cookie = `theme=${themeMode}; Max-Age=31536000; Path=/; SameSite=Lax`;
+    set({ themeMode });
+  },
 }));
-
-export const syncThemeRuntimeState = (): void => {
-  useThemeStore.setState({
-    themeMode: readThemeMode(),
-    themeManifest: getThemeManifest(),
-  });
-};
 
 const themeGate = createSeqGate();
 
-const applyThemeManifest = (manifest: ThemeManifest): void => {
-  useThemeStore.setState({ themeManifest: manifest });
-};
-
-const runThemeRequest = async (
-  load: (signal?: AbortSignal) => Promise<ThemeManifest>,
-  signal?: AbortSignal,
-): Promise<ThemeManifest> => {
-  const seq = themeGate.next();
-  const manifest = await load(signal);
-  if (!themeGate.isCurrent(seq)) return useThemeStore.getState().themeManifest;
-  applyThemeManifest(manifest);
-  return manifest;
-};
-
-export const resolveTheme = async (signal?: AbortSignal): Promise<ThemeManifest> => {
-  return runThemeRequest(resolveThemeManifest, signal);
-};
-
-export const refreshTheme = async (signal?: AbortSignal): Promise<ThemeManifest> => {
-  return runThemeRequest(refreshThemeManifest, signal);
-};
+export const refreshTheme = (timeoutMs = apiControlTimeoutMs) =>
+  runLatestLoad(
+    themeGate,
+    () => fetchActiveTheme(timeoutMs),
+    (theme) => useThemeStore.setState(theme),
+  );

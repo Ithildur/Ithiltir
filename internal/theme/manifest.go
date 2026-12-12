@@ -2,11 +2,13 @@ package theme
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -16,49 +18,44 @@ const DefaultID = "default"
 
 const maxManifestBytes = 64 << 10
 
-// PackageFormatV1 identifies the frozen and deprecated v1 theme package
-// contract. Existing packages remain supported; additional capabilities require
-// a distinct version.
-const PackageFormatV1 = 1
-
-const (
-	AdminShellSidebar = "sidebar"
-	AdminShellTopbar  = "topbar"
-
-	AdminFrameLayered = "layered"
-	AdminFrameFlat    = "flat"
-
-	DashboardSummaryCards = "cards"
-	DashboardSummaryStrip = "strip"
-
-	DashboardDensityComfortable = "comfortable"
-	DashboardDensityCompact     = "compact"
-)
+const PackageFormat = 2
 
 var themeIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
 type Manifest struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Version     string `json:"version"`
-	Author      string `json:"author"`
-	Description string `json:"description"`
-	Skin        Skin   `json:"skin"`
+	FormatVersion int     `json:"format_version"`
+	ID            string  `json:"id"`
+	Name          string  `json:"name"`
+	Version       string  `json:"version"`
+	Author        string  `json:"author"`
+	Description   string  `json:"description"`
+	Layout        *Layout `json:"layout"`
 }
 
-type Skin struct {
-	Admin     AdminSkin     `json:"admin"`
-	Dashboard DashboardSkin `json:"dashboard"`
+type Layout struct {
+	Admin     AdminLayout     `json:"admin"`
+	Dashboard DashboardLayout `json:"dashboard"`
 }
 
-type AdminSkin struct {
-	Shell string `json:"shell"`
-	Frame string `json:"frame"`
+type AdminLayout struct {
+	Navigation string `json:"navigation"`
+	Frame      string `json:"frame"`
 }
 
-type DashboardSkin struct {
-	Summary string `json:"summary"`
-	Density string `json:"density"`
+type DashboardLayout struct {
+	Summary    string     `json:"summary"`
+	Density    string     `json:"density"`
+	Navigation string     `json:"navigation"`
+	Width      string     `json:"width"`
+	Regions    []string   `json:"regions"`
+	Nodes      NodeLayout `json:"nodes"`
+}
+
+type NodeLayout struct {
+	View    string   `json:"view"`
+	Details string   `json:"details"`
+	Metrics string   `json:"metrics"`
+	Regions []string `json:"regions"`
 }
 
 func IsDefault(id string) bool {
@@ -82,12 +79,18 @@ func ParseManifest(raw []byte) (Manifest, error) {
 	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 		return Manifest{}, errors.New("theme manifest must contain one JSON object")
 	}
+	if m.FormatVersion != PackageFormat {
+		return Manifest{}, fmt.Errorf("theme.json requires format_version %d", PackageFormat)
+	}
+	if m.Layout == nil {
+		return Manifest{}, errors.New("theme.json requires layout")
+	}
 	m.ID = strings.TrimSpace(m.ID)
 	m.Name = strings.TrimSpace(m.Name)
 	m.Version = strings.TrimSpace(m.Version)
 	m.Author = strings.TrimSpace(m.Author)
 	m.Description = strings.TrimSpace(m.Description)
-	m.normalize()
+	m.Layout.normalize()
 
 	if err := ValidateID(m.ID); err != nil {
 		return Manifest{}, err
@@ -112,7 +115,7 @@ func ParseManifest(raw []byte) (Manifest, error) {
 			return Manifest{}, err
 		}
 	}
-	if err := m.validate(); err != nil {
+	if err := m.Layout.validate(); err != nil {
 		return Manifest{}, err
 	}
 	return m, nil
@@ -157,65 +160,77 @@ func NormalizeActiveID(raw string) (string, error) {
 	return id, nil
 }
 
-func (m *Manifest) normalize() {
-	m.Skin.Admin.normalize()
-	m.Skin.Dashboard.normalize()
+func DefaultLayout() *Layout {
+	var l Layout
+	l.normalize()
+	return &l
 }
 
-func (m Manifest) validate() error {
-	if err := m.Skin.Admin.validate(); err != nil {
+func (l *Layout) normalize() {
+	l.Admin.Navigation = strings.TrimSpace(cmp.Or(l.Admin.Navigation, "sidebar"))
+	l.Admin.Frame = strings.TrimSpace(cmp.Or(l.Admin.Frame, "layered"))
+	s := &l.Dashboard
+	s.Summary = strings.TrimSpace(cmp.Or(s.Summary, "cards"))
+	s.Density = strings.TrimSpace(cmp.Or(s.Density, "comfortable"))
+	s.Navigation = cmp.Or(s.Navigation, "topbar")
+	s.Width = cmp.Or(s.Width, "contained")
+	if s.Regions == nil {
+		s.Regions = []string{"summary", "nodes"}
+	}
+	n := &s.Nodes
+	n.View = cmp.Or(n.View, "grid")
+	if n.View == "grid" {
+		n.Details = cmp.Or(n.Details, "flip")
+		n.Metrics = cmp.Or(n.Metrics, "ring")
+	} else {
+		n.Details = cmp.Or(n.Details, "expand")
+		n.Metrics = cmp.Or(n.Metrics, "bar")
+	}
+	if n.Regions == nil {
+		n.Regions = []string{"identity", "metrics", "network", "load", "uptime", "actions"}
+	}
+}
+
+func (l *Layout) validate() error {
+	s := &l.Dashboard
+	for _, field := range []struct {
+		name, value string
+		choices     []string
+	}{
+		{"admin.navigation", l.Admin.Navigation, []string{"sidebar", "topbar"}},
+		{"admin.frame", l.Admin.Frame, []string{"layered", "flat"}},
+		{"dashboard.summary", s.Summary, []string{"cards", "strip", "hidden"}},
+		{"dashboard.density", s.Density, []string{"comfortable", "compact"}},
+		{"dashboard.navigation", s.Navigation, []string{"topbar", "floating", "sidebar"}},
+		{"dashboard.width", s.Width, []string{"contained", "fluid"}},
+		{"dashboard.nodes.view", s.Nodes.View, []string{"grid", "list", "table"}},
+		{"dashboard.nodes.details", s.Nodes.Details, []string{"flip", "expand", "drawer", "modal", "page"}},
+		{"dashboard.nodes.metrics", s.Nodes.Metrics, []string{"ring", "bar", "number", "trend"}},
+	} {
+		if !slices.Contains(field.choices, field.value) {
+			return fmt.Errorf("layout.%s must be one of %v", field.name, field.choices)
+		}
+	}
+	if s.Nodes.Details == "flip" && s.Nodes.View != "grid" {
+		return errors.New("layout.dashboard.nodes.details flip requires grid view")
+	}
+	if err := validateRegions("layout.dashboard", s.Regions, "nodes", "summary", "group-filter"); err != nil {
 		return err
 	}
-	if err := m.Skin.Dashboard.validate(); err != nil {
-		return err
-	}
-	return nil
+	return validateRegions("layout.dashboard.nodes", s.Nodes.Regions, "identity", "metrics", "network", "load", "uptime", "actions")
 }
 
-func (s *AdminSkin) normalize() {
-	s.Shell = strings.TrimSpace(s.Shell)
-	s.Frame = strings.TrimSpace(s.Frame)
-}
-
-func (s AdminSkin) validate() error {
-	switch s.Shell {
-	case AdminShellSidebar, AdminShellTopbar:
-	default:
-		return fmt.Errorf("skin.admin.shell must be one of %q or %q", AdminShellSidebar, AdminShellTopbar)
+func validateRegions(path string, regions []string, required string, optional ...string) error {
+	for i, region := range regions {
+		if region != required && !slices.Contains(optional, region) {
+			return fmt.Errorf("unknown %s region %q", path, region)
+		}
+		if slices.Contains(regions[:i], region) {
+			return fmt.Errorf("duplicate %s region %q", path, region)
+		}
 	}
-
-	switch s.Frame {
-	case AdminFrameLayered, AdminFrameFlat:
-	default:
-		return fmt.Errorf("skin.admin.frame must be one of %q or %q", AdminFrameLayered, AdminFrameFlat)
-	}
-	return nil
-}
-
-func (s *DashboardSkin) normalize() {
-	s.Summary = strings.TrimSpace(s.Summary)
-	s.Density = strings.TrimSpace(s.Density)
-}
-
-func (s DashboardSkin) validate() error {
-	switch s.Summary {
-	case DashboardSummaryCards, DashboardSummaryStrip:
-	default:
-		return fmt.Errorf(
-			"skin.dashboard.summary must be one of %q or %q",
-			DashboardSummaryCards,
-			DashboardSummaryStrip,
-		)
-	}
-
-	switch s.Density {
-	case DashboardDensityComfortable, DashboardDensityCompact:
-	default:
-		return fmt.Errorf(
-			"skin.dashboard.density must be one of %q or %q",
-			DashboardDensityComfortable,
-			DashboardDensityCompact,
-		)
+	if !slices.Contains(regions, required) {
+		return fmt.Errorf("%s.regions requires %q", path, required)
 	}
 	return nil
 }

@@ -1,26 +1,20 @@
 import React from 'react';
-import type { ThemeManifest, ThemePackage } from '@app-types/admin';
+import type { ThemePackage } from '@app-types/admin';
 import { useI18n } from '@i18n';
 import { pushTopBanner } from '@runtime/topBannerRuntime';
 import { useApiErrorHandler } from '@hooks/useApiErrorHandler';
 import type { ConfirmAction } from '@hooks/useConfirmDialog';
 import * as adminApi from '@lib/adminApi';
-import { defaultThemeManifest, refreshActiveThemeStyles } from '@lib/themePackageRuntime';
+import { defaultThemeManifest, safeTheme } from '@lib/themePackageRuntime';
+import { refreshTheme } from '@stores/themeStore';
 import { isCanceledRequestError } from '@utils/errors';
 import { createSeqGate, runLatestLoad } from '@utils/seqGate';
+import type { ThemeOption } from '../themeManagerModel';
 
-type ThemeTarget = Pick<ThemeManifest, 'id' | 'name'> & { active: boolean };
-
-type ThemePackageBusy =
-  | { kind: 'idle' }
-  | { kind: 'upload' }
-  | { kind: 'apply'; id: string }
-  | { kind: 'delete'; id: string };
-
-const idleThemePackageBusy: ThemePackageBusy = { kind: 'idle' };
+type ThemeMutation = { kind: 'apply'; id: string } | { kind: 'upload' | 'delete' };
 
 const sortPackages = (items: ThemePackage[]): ThemePackage[] =>
-  items.slice().sort((a, b) => {
+  items.sort((a, b) => {
     const aUnavailable = a.missing || a.broken;
     const bUnavailable = b.missing || b.broken;
 
@@ -37,181 +31,128 @@ const fetchThemePackages = async (params: { signal?: AbortSignal } = {}): Promis
     ),
   );
 
-export const useThemePackages = ({
-  enabled,
-  confirmAction,
-}: {
-  enabled: boolean;
-  confirmAction: ConfirmAction;
-}) => {
+export const useThemePackages = (confirmAction: ConfirmAction) => {
   const { t } = useI18n();
   const apiError = useApiErrorHandler();
-  const [packages, setPackages] = React.useState<ThemePackage[]>([]);
-  const [loading, setLoading] = React.useState(false);
-  const [loaded, setLoaded] = React.useState(false);
-  const [busy, setBusy] = React.useState<ThemePackageBusy>(idleThemePackageBusy);
-  const busyRef = React.useRef<ThemePackageBusy>(idleThemePackageBusy);
+  const [packages, setPackages] = React.useState<ThemePackage[] | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [busy, setBusy] = React.useState<ThemeMutation | null>(null);
+  const mutating = React.useRef(false);
   const loadGate = React.useMemo(() => createSeqGate(), []);
 
-  const beginBusy = React.useCallback((next: ThemePackageBusy): boolean => {
-    if (busyRef.current.kind !== 'idle') return false;
-    busyRef.current = next;
+  async function mutate(next: ThemeMutation, action: () => Promise<void>) {
+    if (mutating.current) return;
+    mutating.current = true;
     setBusy(next);
-    return true;
-  }, []);
-
-  const endBusy = React.useCallback(() => {
-    busyRef.current = idleThemePackageBusy;
-    setBusy(idleThemePackageBusy);
-  }, []);
-
-  const loadPackages = React.useCallback(
-    async (params: { signal?: AbortSignal } = {}) => {
-      return runLatestLoad(
-        loadGate,
-        () => fetchThemePackages(params),
-        (nextPackages) => {
-          setPackages(nextPackages);
-          setLoaded(true);
-        },
-        setLoading,
-      );
-    },
-    [loadGate],
-  );
-
+    try {
+      await action();
+    } finally {
+      mutating.current = false;
+      setBusy(null);
+    }
+  }
   const fetchPackages = React.useCallback(
     async (params: { signal?: AbortSignal } = {}) => {
       try {
-        await loadPackages(params);
+        await runLatestLoad(loadGate, () => fetchThemePackages(params), setPackages, setLoading);
       } catch (error) {
-        if (isCanceledRequestError(error)) return;
-        apiError(error, { key: 'admin_theme_fetch_failed' });
+        if (!isCanceledRequestError(error)) apiError(error, { key: 'admin_theme_fetch_failed' });
       }
     },
-    [apiError, loadPackages],
+    [apiError, loadGate],
   );
 
-  const syncPackages = React.useCallback(async () => {
-    try {
-      await loadPackages();
-    } catch (error) {
-      if (isCanceledRequestError(error)) return;
-      throw error;
-    }
-  }, [loadPackages]);
-
-  const finishMutation = React.useCallback(
-    async (successMessage: string, refreshStyles: boolean) => {
-      const refresh = refreshStyles ? refreshActiveThemeStyles() : Promise.resolve();
-      const [syncResult, refreshResult] = await Promise.allSettled([syncPackages(), refresh]);
-
-      if (refreshResult.status === 'rejected') {
+  async function finishMutation(successMessage: string, activeId?: string) {
+    if (activeId && !safeTheme) {
+      const [theme] = await Promise.allSettled([refreshTheme(), fetchPackages()]);
+      if (theme.status === 'rejected' || theme.value.themeManifest.id !== activeId) {
         pushTopBanner(t('admin_theme_refresh_failed'), { tone: 'warning' });
-      } else {
-        pushTopBanner(successMessage, { tone: 'info' });
+        return;
       }
-      if (syncResult.status === 'rejected') {
-        apiError(syncResult.reason, { key: 'admin_theme_fetch_failed' });
-      }
-    },
-    [apiError, syncPackages, t],
-  );
-
+    } else {
+      await fetchPackages();
+    }
+    pushTopBanner(successMessage, { tone: 'info' });
+  }
   React.useEffect(() => {
-    if (!enabled) return;
     const controller = new AbortController();
     void fetchPackages({ signal: controller.signal });
-    return () => {
-      controller.abort();
-    };
-  }, [enabled, fetchPackages]);
+    return () => controller.abort();
+  }, [fetchPackages]);
 
-  const uploadTheme = React.useCallback(
-    async (file: File) => {
-      if (!beginBusy({ kind: 'upload' })) return;
+  const uploadTheme = (file: File) =>
+    mutate({ kind: 'upload' }, async () => {
+      let uploaded: ThemePackage;
       try {
-        let uploaded: ThemePackage;
-        try {
-          uploaded = await adminApi.uploadThemePackage(file);
-        } catch (error) {
-          apiError(error, t('admin_theme_upload_failed'));
-          return;
-        }
-        await finishMutation(
-          t('admin_theme_upload_success', { name: uploaded.name }),
-          uploaded.active,
-        );
-      } finally {
-        endBusy();
+        uploaded = await adminApi.uploadThemePackage(file);
+      } catch (error) {
+        apiError(error, t('admin_theme_upload_failed'));
+        return;
       }
-    },
-    [apiError, beginBusy, endBusy, finishMutation, t],
-  );
-
-  const applyTheme = React.useCallback(
-    async (target: ThemeTarget) => {
-      if (target.active || !beginBusy({ kind: 'apply', id: target.id })) return;
-      try {
-        try {
-          await adminApi.applyThemePackage(target.id);
-        } catch (error) {
-          apiError(error, t('admin_theme_apply_failed'));
-          return;
-        }
-        await finishMutation(t('admin_theme_apply_success', { name: target.name }), true);
-      } finally {
-        endBusy();
-      }
-    },
-    [apiError, beginBusy, endBusy, finishMutation, t],
-  );
-
-  const deleteTheme = React.useCallback(
-    async (pkg: ThemePackage) => {
-      if (busyRef.current.kind !== 'idle') return;
-      await confirmAction(
-        {
-          title: t('common_confirm'),
-          message: t('admin_theme_delete_confirm', { name: pkg.name }),
-          confirmLabel: t('common_delete'),
-          cancelLabel: t('common_cancel'),
-          tone: 'danger',
-        },
-        async () => {
-          if (!beginBusy({ kind: 'delete', id: pkg.id })) return;
-          try {
-            try {
-              await adminApi.deleteThemePackage(pkg.id);
-            } catch (error) {
-              apiError(error, t('admin_theme_delete_failed'));
-              return;
-            }
-            await finishMutation(t('admin_theme_delete_success', { name: pkg.name }), false);
-          } finally {
-            endBusy();
-          }
-        },
+      await finishMutation(
+        t('admin_theme_upload_success', { name: uploaded.name }),
+        uploaded.active ? uploaded.id : undefined,
       );
-    },
-    [apiError, beginBusy, confirmAction, endBusy, finishMutation, t],
-  );
+    });
 
-  const isBusy = busy.kind !== 'idle';
-  const uploading = busy.kind === 'upload';
-  const applyingId = busy.kind === 'apply' ? busy.id : null;
-  const deletingId = busy.kind === 'delete' ? busy.id : null;
-  const defaultActive = loaded && !packages.some((item) => item.active);
+  const applyTheme = (target: ThemeOption) =>
+    mutate({ kind: 'apply', id: target.id }, async () => {
+      try {
+        if (!target.active) await adminApi.applyThemePackage(target.id);
+      } catch (error) {
+        apiError(error, t('admin_theme_apply_failed'));
+        return;
+      }
+      await finishMutation(t('admin_theme_apply_success', { name: target.name }), target.id);
+    });
+
+  function deleteTheme(pkg: ThemeOption) {
+    if (mutating.current) return;
+    return confirmAction(
+      {
+        title: t('common_confirm'),
+        message: t('admin_theme_delete_confirm', { name: pkg.name }),
+        confirmLabel: t('common_delete'),
+        cancelLabel: t('common_cancel'),
+        tone: 'danger',
+      },
+      () =>
+        mutate({ kind: 'delete' }, async () => {
+          try {
+            await adminApi.deleteThemePackage(pkg.id);
+          } catch (error) {
+            apiError(error, t('admin_theme_delete_failed'));
+            return;
+          }
+          await finishMutation(t('admin_theme_delete_success', { name: pkg.name }));
+        }),
+    );
+  }
+  const options = React.useMemo<ThemeOption[]>(() => {
+    if (!packages && loading) return [];
+    return [
+      {
+        ...defaultThemeManifest,
+        active:
+          packages !== null && !packages.some((item) => item.active || item.missing || item.broken),
+        built_in: true,
+        missing: false,
+        broken: false,
+        deletable: false,
+        has_preview: false,
+        updated_at: null,
+      },
+      ...(packages ?? []),
+    ];
+  }, [packages, loading]);
 
   return {
-    packages,
+    options,
     loading,
-    busy,
-    isBusy,
-    uploading,
-    applyingId,
-    deletingId,
-    defaultActive,
+    loadFailed: !loading && packages === null,
+    isBusy: busy !== null,
+    uploading: busy?.kind === 'upload',
+    applyingId: busy?.kind === 'apply' ? busy.id : null,
     uploadTheme,
     applyTheme,
     deleteTheme,

@@ -5,11 +5,10 @@ import App from './App';
 import './index.css';
 import { AuthRuntime } from '@runtime/AuthRuntime';
 import { SiteBrandRuntime } from '@runtime/SiteBrandRuntime';
-import { ThemeRuntime } from '@runtime/ThemeRuntime';
+import { initializeTheme, ThemeRuntime } from '@runtime/ThemeRuntime';
 import { TopBannerHost } from '@runtime/TopBannerHost';
 import { SearchShortcutRuntime } from '@runtime/SearchShortcutRuntime';
 import { installAuthApiSession } from '@stores/authStore';
-import { syncThemeRuntimeState } from '@stores/themeStore';
 
 const root = document.getElementById('root');
 
@@ -18,7 +17,7 @@ if (!root) {
 }
 
 installAuthApiSession();
-syncThemeRuntimeState();
+void initializeTheme();
 
 createRoot(root).render(
   <StrictMode>

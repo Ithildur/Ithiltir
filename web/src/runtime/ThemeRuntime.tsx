@@ -1,51 +1,50 @@
 import React from 'react';
-import { useI18n } from '@i18n';
-import { themeRefreshEvent } from '@lib/themePackageRuntime';
+import { translate } from '@i18n';
+import { useI18nStore } from '@stores/i18nStore';
 import { pushTopBanner } from '@runtime/topBannerRuntime';
-import { applyThemeMode, subscribeSystemTheme, writeThemeMode } from '@stores/themeModeBridge';
-import { refreshTheme, resolveTheme, useThemeStore } from '@stores/themeStore';
-import { isAbortError } from '@utils/errors';
+import { refreshTheme, useThemeStore } from '@stores/themeStore';
+import { isStaleLoadError } from '@utils/seqGate';
+
+// Limit how long a slow theme can hold up the first dashboard render.
+export const initializeTheme = async () => {
+  try {
+    await refreshTheme(3000);
+  } catch (error) {
+    if (isStaleLoadError(error)) return;
+    useThemeStore.setState({ themeCSS: '' });
+    pushTopBanner(translate(useI18nStore.getState().lang, 'theme_runtime_load_failed'), {
+      tone: 'warning',
+      durationMs: 4000,
+    });
+  }
+};
 
 export const ThemeRuntime: React.FC = () => {
-  const { t } = useI18n();
   const mode = useThemeStore((state) => state.themeMode);
-  const loadFailedMessageRef = React.useRef(t('theme_runtime_load_failed'));
+  const css = useThemeStore((state) => state.themeCSS);
 
-  React.useEffect(() => {
-    loadFailedMessageRef.current = t('theme_runtime_load_failed');
-  }, [t]);
+  const customCSS = useThemeStore((state) => state.customCSS);
 
-  React.useEffect(() => {
-    const controller = new AbortController();
-    void resolveTheme(controller.signal).catch((error) => {
-      if (isAbortError(error)) return;
-      pushTopBanner(loadFailedMessageRef.current, { tone: 'warning', durationMs: 4000 });
-    });
-    return () => {
-      controller.abort();
+  React.useLayoutEffect(() => {
+    const root = document.documentElement;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const update = () => {
+      const dark = mode === 'dark' || (mode === 'system' && media.matches);
+      root.classList.toggle('dark', dark);
+      root.style.colorScheme = dark ? 'dark' : 'light';
+      const color = getComputedStyle(root).getPropertyValue('--theme-page-bg');
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color.trim());
     };
-  }, []);
-
-  React.useEffect(() => {
-    const onRefresh = () => {
-      void refreshTheme().catch(() => {
-        pushTopBanner(loadFailedMessageRef.current, { tone: 'warning', durationMs: 4000 });
-      });
-    };
-
-    window.addEventListener(themeRefreshEvent, onRefresh);
-    return () => {
-      window.removeEventListener(themeRefreshEvent, onRefresh);
-    };
-  }, []);
-
-  React.useEffect(() => {
-    applyThemeMode(mode);
-    writeThemeMode(mode);
-
+    update();
     if (mode !== 'system') return;
-    return subscribeSystemTheme(() => applyThemeMode('system'));
-  }, [mode]);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, [mode, css, customCSS]);
 
-  return null;
+  return (
+    <>
+      <style id="active-theme-css">{css}</style>
+      {customCSS && <style id="admin-theme-css">{customCSS}</style>}
+    </>
+  );
 };

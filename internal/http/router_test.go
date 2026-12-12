@@ -1,7 +1,12 @@
 package httpserver
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"encoding/json/v2"
+	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -110,6 +115,8 @@ func TestHTTPRoutes(t *testing.T) {
 		{"POST", "/api/admin/nodes/1/upgrade", 401, "unauthorized", nil},
 		{"GET", "/api/admin/nodes/traffic/rebuild", 401, "unauthorized", nil},
 		{"POST", "/api/admin/nodes/1/traffic/rebuild", 401, "unauthorized", nil},
+		{"GET", "/api/admin/system/theme-css", 401, "unauthorized", nil},
+		{"PUT", "/api/admin/system/theme-css", 401, "unauthorized", nil},
 		{"GET", "/theme/preview/missing.png", 404, "", nil},
 		{"POST", "/theme/active.css", 405, "", []string{"GET", "HEAD"}},
 		{"GET", "/deploy/linux/install.sh", 200, "", nil},
@@ -181,6 +188,86 @@ func TestHTTPRoutes(t *testing.T) {
 	}
 }
 
+func TestThemeRuntime(t *testing.T) {
+	handler := newTestHandler(t, nil)
+	t.Cleanup(func() { theme.SetRuntimeActiveID(theme.DefaultID) })
+	for _, id := range []string{theme.DefaultID, "operator", "missing_theme"} {
+		theme.SetRuntimeActiveID(id)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest("GET", "/theme/runtime.json", nil))
+		if w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s: missing no-store", id)
+		}
+		if id != "operator" {
+			if w.Code != http.StatusNoContent || w.Body.Len() != 0 {
+				t.Fatalf("%s: expected empty default override, got %d %s", id, w.Code, w.Body)
+			}
+			continue
+		}
+		var runtime struct {
+			Manifest theme.Manifest `json:"manifest"`
+			CSS      string         `json:"css"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &runtime); err != nil {
+			t.Fatal(err)
+		}
+		want, err := theme.BuiltinCSS(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if w.Code != http.StatusOK || runtime.Manifest.ID != id || runtime.Manifest.Layout == nil || runtime.Manifest.Layout.Admin.Navigation != "topbar" || runtime.CSS != string(want) {
+			t.Fatalf("%s: inconsistent theme response, status %d", id, w.Code)
+		}
+		nodes := runtime.Manifest.Layout.Dashboard.Nodes
+		if nodes.View != "table" || nodes.Details != "drawer" || nodes.Metrics != "bar" {
+			t.Fatalf("operator runtime layout = %+v", nodes)
+		}
+	}
+}
+
+func TestThemeAsset(t *testing.T) {
+	handler := newTestHandler(t, nil)
+	source := t.TempDir()
+	if err := os.Mkdir(filepath.Join(source, "assets"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	var img bytes.Buffer
+	if err := png.Encode(&img, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"theme.json":    `{"format_version":2,"id":"test","name":"Test","version":"2","layout":{"admin":{"navigation":"sidebar","frame":"flat"},"dashboard":{"summary":"cards","density":"compact"}}}`,
+		"tokens.css":    `:root { --theme-page-image: theme-asset("bg.png"); }`,
+		"assets/bg.png": img.String(),
+	} {
+		if err := os.WriteFile(filepath.Join(source, name), []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, archive, err := theme.PackDir(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := theme.NewStore(config.ThemeRootDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.InstallZip(archive); err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("/theme/assets/test.%x.bg.png", sha256.Sum256(img.Bytes()))
+	for _, method := range []string{"GET", "HEAD"} {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(method, path, nil))
+		if w.Code != 200 || w.Header().Get("Content-Type") != "image/png" || w.Header().Get("X-Content-Type-Options") != "nosniff" || w.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" {
+			t.Fatalf("%s: %d %v", method, w.Code, w.Header())
+		}
+		if method == "GET" && !bytes.Equal(w.Body.Bytes(), img.Bytes()) {
+			t.Fatal("unexpected image")
+		}
+	}
+}
+
 func TestHTTPAPIRequests(t *testing.T) {
 	handler := newTestHandler(t, nil)
 	login := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"password":"test-password","persistence":"session"}`))
@@ -204,6 +291,33 @@ func TestHTTPAPIRequests(t *testing.T) {
 	handler.ServeHTTP(w, r)
 	if w.Code != http.StatusOK {
 		t.Fatalf("authenticated sessions = %d %s", w.Code, w.Body)
+	}
+	theme.SetRuntimeActiveID(theme.DefaultID)
+	for _, enabled := range []bool{true, false} {
+		body, err := json.Marshal(theme.Overrides{Enabled: enabled, CSS: "body { color: red }"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r = httptest.NewRequest("PUT", "/api/admin/system/theme-css", strings.NewReader(string(body)))
+		r.Header.Set("Authorization", "Bearer "+session.AccessToken)
+		r.Header.Set("Content-Type", "application/json")
+		w = httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != http.StatusNoContent {
+			t.Fatalf("save CSS = %d %s", w.Code, w.Body)
+		}
+		r = httptest.NewRequest("GET", "/api/admin/system/theme-css", nil)
+		r.Header.Set("Authorization", "Bearer "+session.AccessToken)
+		w = httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != string(body) {
+			t.Fatalf("read CSS = %d %s", w.Code, w.Body)
+		}
+		w = httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest("GET", "/theme/runtime.json", nil))
+		if enabled && (w.Code != 200 || !strings.Contains(w.Body.String(), `"custom_css":"body { color: red }"`)) || !enabled && w.Code != 204 {
+			t.Fatalf("runtime CSS = %d %s", w.Code, w.Body)
+		}
 	}
 	for _, path := range []string{"/api/admin/nodes/bad", "/api/admin/nodes/bad/"} {
 		for _, method := range []string{http.MethodPatch, http.MethodDelete} {

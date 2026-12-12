@@ -2,6 +2,7 @@ package theme
 
 import (
 	"bytes"
+	_ "embed"
 	"errors"
 	"fmt"
 	"regexp"
@@ -19,12 +20,27 @@ const (
 
 var customPropertyPattern = regexp.MustCompile(`^--[a-z0-9][a-z0-9-]*$`)
 
-var forbiddenThemeFunctions = map[string]struct{}{
-	"expression":        {},
-	"image-set":         {},
-	"-webkit-image-set": {},
-	"src":               {},
-	"url":               {},
+//go:embed recipes.txt
+var recipeNames string
+
+var recipeProperties = func() map[string]bool {
+	names := make(map[string]bool)
+	for name := range strings.FieldsSeq(recipeNames) {
+		names[name] = true
+	}
+	return names
+}()
+
+var assetCall = regexp.MustCompile(`^\(\s*(?:"([^"]+)"|'([^']+)')\s*\)`)
+
+func allowedFunction(name string) bool {
+	switch name {
+	case "rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color", "color-mix", "light-dark",
+		"linear-gradient", "radial-gradient", "conic-gradient", "repeating-linear-gradient", "repeating-radial-gradient", "repeating-conic-gradient",
+		"var", "calc", "min", "max", "clamp", "blur", "brightness", "contrast", "saturate", "grayscale", "hue-rotate", "opacity", "sepia", "invert", "drop-shadow":
+		return true
+	}
+	return false
 }
 
 type themeCSS struct {
@@ -37,28 +53,27 @@ type cssDecl struct {
 	Value string
 }
 
-func buildActiveCSS(id string, tokens, recipes []byte) ([]byte, error) {
-	tokenCSS, err := parseThemeCSS(id, "tokens.css", tokens)
+func parseStyles(id string, tokens, recipes []byte, assets map[string]string) (themeCSS, error) {
+	tokenCSS, err := parseThemeCSS(id, "tokens.css", tokens, assets)
 	if err != nil {
-		return nil, err
+		return themeCSS{}, err
 	}
 	if len(tokenCSS.Light) == 0 && len(tokenCSS.Dark) == 0 {
-		return nil, errors.New("tokens.css must define at least one custom property")
+		return themeCSS{}, errors.New("tokens.css must define at least one custom property")
 	}
 
-	recipeCSS, err := parseThemeCSS(id, "recipes.css", recipes)
+	recipeCSS, err := parseThemeCSS(id, "recipes.css", recipes, assets)
 	if err != nil {
-		return nil, err
+		return themeCSS{}, err
 	}
 
-	merged := themeCSS{
-		Light: append(append([]cssDecl(nil), tokenCSS.Light...), recipeCSS.Light...),
-		Dark:  append(append([]cssDecl(nil), tokenCSS.Dark...), recipeCSS.Dark...),
-	}
-	return renderThemeCSS(merged), nil
+	return themeCSS{
+		Light: append(tokenCSS.Light, recipeCSS.Light...),
+		Dark:  append(tokenCSS.Dark, recipeCSS.Dark...),
+	}, nil
 }
 
-func parseThemeCSS(id, source string, raw []byte) (themeCSS, error) {
+func parseThemeCSS(id, source string, raw []byte, assets map[string]string) (themeCSS, error) {
 	if len(raw) > maxThemeCSSBytes {
 		return themeCSS{}, fmt.Errorf("%s exceeds 1 MiB", source)
 	}
@@ -68,9 +83,6 @@ func parseThemeCSS(id, source string, raw []byte) (themeCSS, error) {
 	cleaned, err := stripCSSComments(string(raw))
 	if err != nil {
 		return themeCSS{}, fmt.Errorf("%s: %w", source, err)
-	}
-	if strings.TrimSpace(cleaned) == "" {
-		return themeCSS{}, nil
 	}
 
 	var out themeCSS
@@ -96,17 +108,15 @@ func parseThemeCSS(id, source string, raw []byte) (themeCSS, error) {
 			return themeCSS{}, fmt.Errorf("%s: %w", source, err)
 		}
 
-		mode, err := classifySelectorList(id, selector)
-		if err != nil {
-			return themeCSS{}, fmt.Errorf("%s: %w", source, err)
+		if selector != ":root" && selector != ":root.dark" {
+			return themeCSS{}, fmt.Errorf("%s: unsupported selector %q", source, selector)
 		}
-
-		decls, err := parseDeclarations(source, cleaned[open+1:closeIdx])
+		decls, err := parseDeclarations(id, source, cleaned[open+1:closeIdx], assets)
 		if err != nil {
 			return themeCSS{}, err
 		}
 
-		if mode == "dark" {
+		if selector == ":root.dark" {
 			out.Dark = append(out.Dark, decls...)
 		} else {
 			out.Light = append(out.Light, decls...)
@@ -210,59 +220,15 @@ func findBlockEnd(input string, start int) (int, error) {
 	return -1, errors.New("unterminated block")
 }
 
-func classifySelectorList(id, selector string) (string, error) {
-	lightAllowed := map[string]struct{}{
-		":root": {},
-		fmt.Sprintf(":root[data-theme='%s']", id): {},
-		fmt.Sprintf(`:root[data-theme="%s"]`, id): {},
+func isToken(name string) bool {
+	switch name {
+	case "--skin-font-sans", "--radius-panel", "--radius-control", "--shadow-panel", "--surface-blur":
+		return true
 	}
-	darkAllowed := map[string]struct{}{
-		":root.dark": {},
-		fmt.Sprintf(":root.dark[data-theme='%s']", id): {},
-		fmt.Sprintf(`:root.dark[data-theme="%s"]`, id): {},
-	}
-
-	mode := ""
-	for _, rawPart := range strings.Split(selector, ",") {
-		part := normalizeSelector(rawPart)
-		switch {
-		case part == "":
-			return "", errors.New("selector cannot be empty")
-		case isAllowedSelector(part, lightAllowed):
-			if mode == "" {
-				mode = "light"
-			}
-			if mode != "light" {
-				return "", fmt.Errorf("selector list cannot mix light and dark modes: %s", selector)
-			}
-		case isAllowedSelector(part, darkAllowed):
-			if mode == "" {
-				mode = "dark"
-			}
-			if mode != "dark" {
-				return "", fmt.Errorf("selector list cannot mix light and dark modes: %s", selector)
-			}
-		default:
-			return "", fmt.Errorf("unsupported selector %q", part)
-		}
-	}
-
-	if mode == "" {
-		return "", fmt.Errorf("unsupported selector list %q", selector)
-	}
-	return mode, nil
+	return strings.HasPrefix(name, "--theme-") || strings.HasPrefix(name, "--local-")
 }
 
-func normalizeSelector(input string) string {
-	return strings.Join(strings.Fields(strings.TrimSpace(input)), " ")
-}
-
-func isAllowedSelector(selector string, allowed map[string]struct{}) bool {
-	_, ok := allowed[selector]
-	return ok
-}
-
-func parseDeclarations(source, body string) ([]cssDecl, error) {
+func parseDeclarations(id, source, body string, assets map[string]string) ([]cssDecl, error) {
 	var decls []cssDecl
 	for i := 0; i < len(body); {
 		i = skipDeclarationWhitespace(body, i)
@@ -336,7 +302,15 @@ func parseDeclarations(source, body string) ([]cssDecl, error) {
 		if utf8.RuneCountInString(value) > maxThemeValueRunes {
 			return nil, fmt.Errorf("%s: custom property %q value is too long", source, name)
 		}
-		if err := validateThemeValue(value); err != nil {
+		if source == "recipes.css" {
+			if !recipeProperties[name] {
+				return nil, fmt.Errorf("recipes.css: unknown component property %q", name)
+			}
+		} else if !isToken(name) {
+			return nil, fmt.Errorf("tokens.css: unknown token %q, use --local-* for private variables", name)
+		}
+		value, err := compileThemeValue(value, id, assets)
+		if err != nil {
 			return nil, fmt.Errorf("%s: custom property %q: %w", source, name, err)
 		}
 
@@ -353,10 +327,12 @@ func closesCSSValueBlock(open, close byte) bool {
 	return open == '(' && close == ')' || open == '[' && close == ']'
 }
 
-func validateThemeValue(value string) error {
+func compileThemeValue(value, id string, assets map[string]string) (string, error) {
+	var out strings.Builder
+	startValue := 0
 	for _, r := range value {
 		if unicode.IsControl(r) && r != '\t' && r != '\n' && r != '\r' {
-			return errors.New("value contains a forbidden control character")
+			return "", errors.New("value contains a forbidden control character")
 		}
 	}
 
@@ -368,14 +344,14 @@ func validateThemeValue(value string) error {
 			case '\\':
 				next, err := skipCSSStringEscape(value, i)
 				if err != nil {
-					return err
+					return "", err
 				}
 				i = next
 				continue
 			case quote:
 				quote = 0
 			case '\n', '\r', '\f':
-				return errors.New("value contains an unescaped newline in a string")
+				return "", errors.New("value contains an unescaped newline in a string")
 			}
 			i++
 			continue
@@ -387,13 +363,13 @@ func validateThemeValue(value string) error {
 			continue
 		}
 		if ch == '!' {
-			start := skipCSSValueWhitespace(value, i+1)
+			start := skipWhitespace(value, i+1)
 			ident, _, err := readCSSIdentifier(value, start)
 			if err != nil {
-				return err
+				return "", err
 			}
 			if strings.EqualFold(ident, "important") {
-				return errors.New("value cannot use !important")
+				return "", errors.New("value cannot use !important")
 			}
 			i++
 			continue
@@ -405,20 +381,38 @@ func validateThemeValue(value string) error {
 
 		ident, end, err := readCSSIdentifier(value, i)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if end < len(value) && value[end] == '(' {
 			name := strings.ToLower(ident)
-			if _, forbidden := forbiddenThemeFunctions[name]; forbidden {
-				return fmt.Errorf("value uses forbidden function %q", name)
+			if name == "theme-asset" {
+				match := assetCall.FindStringSubmatch(value[end:])
+				if match == nil {
+					return "", errors.New("theme-asset requires one quoted file name")
+				}
+				file := match[1] + match[2]
+				installed, ok := assets[file]
+				if !ok {
+					return "", fmt.Errorf("unknown asset %q", file)
+				}
+				out.WriteString(value[startValue:i])
+				fmt.Fprintf(&out, `url("/theme/assets/%s.%s")`, id, installed)
+				end += len(match[0])
+				startValue = end
+			} else if !allowedFunction(name) {
+				return "", fmt.Errorf("value uses forbidden function %q", name)
 			}
 		}
 		i = end
 	}
 	if quote != 0 {
-		return errors.New("value contains an unterminated string")
+		return "", errors.New("value contains an unterminated string")
 	}
-	return nil
+	if startValue == 0 {
+		return value, nil
+	}
+	out.WriteString(value[startValue:])
+	return out.String(), nil
 }
 
 func startsCSSIdentifier(value string, i int) bool {
@@ -508,7 +502,7 @@ func skipCSSStringEscape(value string, start int) (int, error) {
 	return end, err
 }
 
-func skipCSSValueWhitespace(value string, i int) int {
+func skipWhitespace(value string, i int) int {
 	for i < len(value) && isCSSValueWhitespace(value[i]) {
 		i++
 	}
@@ -523,31 +517,14 @@ func isCSSHex(ch byte) bool {
 	return ch >= '0' && ch <= '9' || ch >= 'a' && ch <= 'f' || ch >= 'A' && ch <= 'F'
 }
 
-func skipWhitespace(input string, i int) int {
-	for i < len(input) {
-		switch input[i] {
-		case ' ', '\n', '\r', '\t', '\f':
-			i++
-		default:
-			return i
-		}
-	}
-	return i
-}
-
 func skipDeclarationWhitespace(input string, i int) int {
-	for i < len(input) {
-		switch input[i] {
-		case ' ', '\n', '\r', '\t', '\f', ';':
-			i++
-		default:
-			return i
-		}
+	for i < len(input) && (isCSSValueWhitespace(input[i]) || input[i] == ';') {
+		i++
 	}
 	return i
 }
 
-func renderThemeCSS(css themeCSS) []byte {
+func (css themeCSS) render() []byte {
 	var buf bytes.Buffer
 	buf.WriteString("/* active theme */\n")
 	writeThemeBlock(&buf, ":root", css.Light)

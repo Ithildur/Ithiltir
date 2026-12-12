@@ -98,6 +98,7 @@ Bearer 可选端点会把缺失、格式错误、过期、已撤销或其他非�
 | ----------------------------- | -------------------------------------------------------------------------- |
 | `/theme/active.css`           | 实际解析出的主题 CSS；配置主题缺失或损坏时返回用于前端默认皮肤的空覆盖 CSS |
 | `/theme/active.json`          | 实际解析出的主题 manifest；默认主题及回退到默认主题时返回 404              |
+| `/theme/runtime.json`         | 公开 GET 和 HEAD，读取当前主题布局与样式，使用 `Cache-Control: no-store`   |
 | `/theme/preview/{id}.png`     | 主题预览图                                                                 |
 | `/theme-bootstrap.js`         | 启动主题引导脚本；固定使用 `Cache-Control: no-store`                       |
 | `/deploy/linux/install.sh`    | Linux Node 安装脚本                                                        |
@@ -105,6 +106,10 @@ Bearer 可选端点会把缺失、格式错误、过期、已撤销或其他非�
 | `/deploy/windows/install.ps1` | Windows Node 安装脚本                                                      |
 | `/deploy/*`                   | 打包携带的节点发布资产；需要 `X-Node-Secret` 或临时 `upgrade_token`        |
 | `/`                           | SPA                                                                        |
+
+`GET /theme/runtime.json` 一次解析主题，返回 `200` 和 `{ "manifest": {...}, "css": "..." }`。清单和样式分别沿用 `/theme/active.json` 和 `/theme/active.css` 的格式。启用管理员 CSS 时额外返回字符串 `custom_css`。默认主题及缺失或损坏回退时，若存在启用的管理员 CSS 则 `manifest` 为 `null`，`css` 为空字符串，否则返回无正文的 `204`。存储错误返回 `503`。HEAD 无正文。
+
+`GET` 和 `HEAD /theme/assets/{id}.{sha256}.{filename}` 公开已安装的主题图片，返回真实图片类型、`X-Content-Type-Options: nosniff` 和 `Cache-Control: public, max-age=31536000, immutable`。图片不存在或哈希不符返回 `404`，读取失败返回 `500`。
 
 ## 节点上报与更新
 
@@ -300,9 +305,11 @@ Guest Agent IP 通过可选 `ips` 数组返回，每台 VM 最多 1024 个不重
 
 ### 管理主题
 
-- `GET /api/admin/system/themes/` 返回可读取的内置和自定义主题。每项包含 `id`、`name`、`version`、`author`、`description`、`skin`、`format_version`、`deprecated`、`built_in`、`active`、`deletable`、`missing`、`broken`、`has_preview`、`created_at` 和 `updated_at`。当前主题包均返回 `format_version=1` 和 `deprecated=true`。
-- 主题包格式 v1 已冻结并弃用，但没有移除日期；现有 v1 包继续支持上传、应用和运行。v1 不再增加新的 CSS 语法、文件类型或皮肤能力；新增能力必须使用不同的格式版本。
-- 主题 manifest 必须包含 `skin.admin.shell`、`skin.admin.frame`、`skin.dashboard.summary` 和 `skin.dashboard.density`；缺失或未知值会拒绝整个主题包。
+- `GET /api/admin/system/themes/` 返回可读取的内置和自定义主题。每项包含 `id`、`name`、`version`、`author`、`description`、`layout`、`format_version`、`deprecated`、`built_in`、`active`、`deletable`、`missing`、`broken`、`has_preview`、`created_at` 和 `updated_at`。当前主题包均返回 `format_version=2` 和 `deprecated=false`。
+- 打包、上传和运行只接受显式声明 `format_version: 2` 的主题。缺失版本或使用其他版本会导致上传返回 `400 invalid_theme_package`。清单响应包含数字字段 `format_version`。
+- `tokens.css` 定义语义变量，`recipes.css` 只接受[组件变量表](theme-variables.md#recipescss)中的属性。两个文件只允许 `:root` 和 `:root.dark`。函数按白名单校验，图片用 `theme-asset("file.webp")` 引用包内 `assets/` 下的 PNG、JPEG 或 WebP。具体限制见[主题制作指南](themes_CN.md)。
+- 管理员通过 `GET /api/admin/system/theme-css` 读取 `{ "enabled": false, "css": "" }` 形式的独立覆盖配置。使用 `PUT` 提交同一完整结构，成功返回 `204`。两个字段必填，CSS 上限 128 KiB，启用时不得为空白。字段无效返回 `400 invalid_fields`，读写失败返回 `500 theme_storage_unavailable`。启用后 CSS 对全站公开。
+- v2 清单必须包含 `layout` 对象，填 `{}` 使用默认布局。`/theme/active.json`、`/theme/runtime.json` 中的 `manifest`、管理端列表和上传响应均返回补齐默认值的 `layout`。`layout.admin` 包含 `navigation` 和 `frame`。`layout.dashboard` 包含 `summary`、`density`、`navigation`、`width`、`regions` 和 `nodes`，其中 `nodes` 包含 `view`、`details`、`metrics` 和 `regions`。非法布局上传返回 `400 invalid_theme_package`。详见[可选值与默认值](themes_CN.md)。
 - 主题 CSS 只允许自定义属性声明。单文件不是有效 UTF-8、超过 1 MiB、声明总数超过 1024、自定义属性名超过 128 字节、值超过 4096 个 Unicode 字符，或值中含 `!important`、`url()`、`image-set()`、`src()`、`expression()` 等可加载资源的函数时，主题包会被拒绝。校验按 CSS 字符串、转义和函数 token 解析；这些单词在引号文本中仍合法，转义函数名也不能绕过限制。
 - `POST /api/admin/system/themes/upload` 接受一个 `file` part，其中 ZIP 内容最大 20 MiB；整个 multipart 请求最大 21 MiB，额外 1 MiB 用于边界、头部和其他 framing 开销。Dash 为该上传路由提供最长 5 分钟的请求读取和响应写入窗口。
 - 配置的当前主题 ID 即使对应主题包缺失或损坏也继续保留。运行时回退到前端内置默认皮肤；列表返回合成的 `missing` 或 `broken` 项，并通过 `X-Dash-Warning: theme_active_missing` 或 `X-Dash-Warning: theme_active_broken` 暴露状态，管理员仍可重新上传该主题包或选择其他皮肤。

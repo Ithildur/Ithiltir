@@ -5,73 +5,63 @@ import Button from '@components/ui/Button';
 import Card from '@components/ui/Card';
 import SearchInput from '@components/ui/SearchInput';
 import { useI18n } from '@i18n';
+import { useThemeStore } from '@stores/themeStore';
 import type { ConfirmAction } from '@hooks/useConfirmDialog';
 import { useThemePackages } from '@components/admin/systemManager/hooks/useThemePackages';
-import { DefaultThemeRow, ThemeRow } from '@components/admin/systemManager/ThemeRow';
-import {
-  matchesThemeSearch,
-  normalizeThemeSearch,
-  type DefaultThemeOption,
-} from '@components/admin/systemManager/themeManagerModel';
-import { defaultThemeManifest } from '@lib/themePackageRuntime';
+import { ThemeRow } from './ThemeRow';
+import { safeTheme } from '@lib/themePackageRuntime';
+import { matchesThemeSearch } from './themeManagerModel';
 
-const ThemeManager: React.FC<{
-  enabled: boolean;
-  confirmAction: ConfirmAction;
-}> = ({ enabled, confirmAction }) => {
+const ThemeOverridesDialog = React.lazy(() => import('./ThemeOverridesDialog'));
+
+const ThemeManager: React.FC<{ confirmAction: ConfirmAction }> = ({ confirmAction }) => {
   const { t } = useI18n();
   const inputRef = React.useRef<HTMLInputElement | null>(null);
   const [search, setSearch] = React.useState('');
+  const [editingCSS, setEditingCSS] = React.useState(false);
+  const currentId = useThemeStore((state) => state.themeManifest.id);
   const {
-    packages,
+    options,
     loading,
+    loadFailed,
     isBusy,
     uploading,
     applyingId,
-    defaultActive,
     uploadTheme,
     applyTheme,
     deleteTheme,
-  } = useThemePackages({
-    enabled,
-    confirmAction,
-  });
-  const keyword = React.useMemo(() => normalizeThemeSearch(search), [search]);
-  const defaultOption = React.useMemo<DefaultThemeOption>(
-    () => ({
-      ...defaultThemeManifest,
-      active: defaultActive,
-    }),
-    [defaultActive],
-  );
-  const showDefault = React.useMemo(
-    () => matchesThemeSearch(defaultOption, keyword),
-    [defaultOption, keyword],
+    refresh,
+  } = useThemePackages(confirmAction);
+  const keyword = search.trim().toLowerCase();
+  const filtered = React.useMemo(
+    () => options.filter((item) => matchesThemeSearch(item, keyword)),
+    [options, keyword],
   );
 
-  const filteredPackages = React.useMemo(() => {
-    return packages.filter((item) => matchesThemeSearch(item, keyword));
-  }, [packages, keyword]);
-
-  const onPickFile = React.useCallback(() => {
-    inputRef.current?.click();
-  }, []);
-
-  const onFileChange = React.useCallback(
-    async (event: React.ChangeEvent<HTMLInputElement>) => {
-      const file = event.target.files?.[0];
-      if (!file) return;
-      try {
-        await uploadTheme(file);
-      } finally {
-        event.target.value = '';
-      }
-    },
-    [uploadTheme],
-  );
-
+  const onFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    event.target.value = '';
+    void uploadTheme(file);
+  };
   return (
     <div className="space-y-4 md:space-y-6">
+      {safeTheme && (
+        <p role="status" className="text-sm text-(--theme-fg-muted)">
+          {t('theme_safe')}{' '}
+          <a
+            className="text-(--theme-fg-accent) underline"
+            href="/admin?tab=system&system_tab=themes"
+          >
+            {t('theme_exit_safe')}
+          </a>
+        </p>
+      )}
+      {editingCSS && (
+        <React.Suspense fallback={<p role="status">{t('loading')}</p>}>
+          <ThemeOverridesDialog onClose={() => setEditingCSS(false)} />
+        </React.Suspense>
+      )}
       <input
         ref={inputRef}
         type="file"
@@ -80,27 +70,46 @@ const ThemeManager: React.FC<{
         onChange={onFileChange}
       />
 
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <SearchInput
           icon={Search}
           placeholder={t('admin_theme_search_placeholder')}
           aria-label={t('admin_theme_search_placeholder')}
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          wrapperClassName="w-full lg:max-w-md"
+          wrapperClassName="min-w-52 flex-1 max-w-md"
         />
 
-        <div className="flex w-full shrink-0 items-center gap-2 lg:w-auto">
-          <Button icon={Upload} className="w-full lg:w-auto" onClick={onPickFile} disabled={isBusy}>
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            className="ui-button ui-button-secondary px-3 py-1.25"
+            href="/theme-studio"
+            target="_blank"
+            rel="noreferrer"
+          >
+            {t('theme_studio')}
+          </a>
+          <Button variant="secondary" disabled={isBusy} onClick={() => setEditingCSS(true)}>
+            {t('theme_custom')}
+          </Button>
+          <Button
+            icon={Upload}
+            className="flex-1 whitespace-nowrap"
+            onClick={() => inputRef.current?.click()}
+            disabled={isBusy}
+          >
             {uploading ? t('admin_theme_uploading') : t('admin_theme_upload')}
           </Button>
         </div>
       </div>
 
-      <Card className="overflow-hidden">
+      <Card className="@container overflow-hidden" aria-busy={loading || isBusy}>
         <div className="overflow-x-auto">
-          <table className="w-full bg-(--theme-bg-default) text-left text-sm dark:bg-(--theme-bg-default)">
-            <thead className="border-b border-(--theme-border-subtle) bg-(--theme-bg-muted) text-xs font-semibold text-(--theme-fg-default) dark:border-(--theme-border-default) dark:bg-(--theme-canvas-subtle)">
+          <table
+            aria-label={t('admin_system_tab_themes')}
+            className="ui-table w-full text-left text-sm @max-4xl:block"
+          >
+            <thead className="@max-4xl:sr-only">
               <tr>
                 <th className="px-4 py-3">{t('admin_theme_col_preview')}</th>
                 <th className="px-4 py-3">{t('admin_theme_col_skin')}</th>
@@ -111,45 +120,39 @@ const ThemeManager: React.FC<{
               </tr>
             </thead>
 
-            <tbody className="divide-y divide-(--theme-border-muted) dark:divide-(--theme-canvas-muted)">
-              {showDefault && (
-                <DefaultThemeRow
-                  item={defaultOption}
+            <tbody className="@max-4xl:block divide-y divide-(--theme-border-muted) dark:divide-(--theme-canvas-muted)">
+              {filtered.map((item) => (
+                <ThemeRow
+                  key={item.id}
+                  item={item}
+                  current={safeTheme || item.id === currentId}
                   busy={isBusy}
-                  applying={applyingId === defaultOption.id}
-                  onApply={() => void applyTheme(defaultOption)}
+                  applying={applyingId === item.id}
+                  onApply={() => void applyTheme(item)}
+                  onDelete={() => void deleteTheme(item)}
                 />
-              )}
-
-              {loading && filteredPackages.length === 0 ? (
-                <tr>
+              ))}
+              {(filtered.length === 0 || loadFailed) && (
+                <tr className="@max-4xl:block">
                   <td
                     colSpan={6}
-                    className="px-4 py-12 text-center text-(--theme-fg-muted) dark:text-(--theme-fg-neutral)"
+                    className="px-4 py-12 text-center text-(--theme-fg-muted) @max-4xl:block"
                   >
-                    {t('admin_theme_loading')}
+                    {loading ? (
+                      <span role="status">{t('admin_theme_loading')}</span>
+                    ) : loadFailed ? (
+                      <Button
+                        variant="secondary"
+                        className="mx-auto"
+                        onClick={() => void refresh()}
+                      >
+                        {t('admin_theme_retry')}
+                      </Button>
+                    ) : (
+                      t('admin_theme_empty')
+                    )}
                   </td>
                 </tr>
-              ) : filteredPackages.length === 0 && !showDefault ? (
-                <tr>
-                  <td
-                    colSpan={6}
-                    className="px-4 py-12 text-center text-(--theme-fg-muted) dark:text-(--theme-fg-neutral)"
-                  >
-                    {t('admin_theme_empty')}
-                  </td>
-                </tr>
-              ) : (
-                filteredPackages.map((item) => (
-                  <ThemeRow
-                    key={item.id}
-                    item={item}
-                    busy={isBusy}
-                    applying={applyingId === item.id}
-                    onApply={() => void applyTheme(item)}
-                    onDelete={() => void deleteTheme(item)}
-                  />
-                ))
               )}
             </tbody>
           </table>

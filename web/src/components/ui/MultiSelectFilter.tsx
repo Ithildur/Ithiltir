@@ -78,24 +78,26 @@ const MultiSelectFilter: React.FC<Props> = ({
 
   React.useEffect(() => {
     if (!isOpen) return;
+    const owner = containerRef.current!.ownerDocument;
     const closeOnOutside = (event: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
         setIsOpen(false);
       }
     };
-    document.addEventListener('mousedown', closeOnOutside);
-    return () => document.removeEventListener('mousedown', closeOnOutside);
+    owner.addEventListener('mousedown', closeOnOutside);
+    return () => owner.removeEventListener('mousedown', closeOnOutside);
   }, [isOpen]);
 
   React.useEffect(() => {
     if (!isOpen) return;
+    const owner = containerRef.current!.ownerDocument;
     const keyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
       close(true);
     };
-    document.addEventListener('keydown', keyDown);
-    return () => document.removeEventListener('keydown', keyDown);
+    owner.addEventListener('keydown', keyDown);
+    return () => owner.removeEventListener('keydown', keyDown);
   }, [close, isOpen]);
 
   React.useEffect(() => {
@@ -173,7 +175,7 @@ const MultiSelectFilter: React.FC<Props> = ({
       }
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
-      const active = document.activeElement;
+      const active = event.currentTarget.ownerDocument.activeElement;
       if (event.shiftKey && (active === first || !popup.contains(active))) {
         event.preventDefault();
         last.focus();
@@ -190,7 +192,7 @@ const MultiSelectFilter: React.FC<Props> = ({
     );
     if (options.length === 0) return;
     event.preventDefault();
-    const current = options.indexOf(document.activeElement as HTMLElement);
+    const current = options.indexOf(event.currentTarget.ownerDocument.activeElement as HTMLElement);
     let next = current;
     if (event.key === 'Home') next = 0;
     if (event.key === 'End') next = options.length - 1;

@@ -1,5 +1,10 @@
-:root,
-:root[data-theme='default'] {
+:root {
+  --radius-control: 0.5rem;
+  --radius-panel: 0.75rem;
+  --surface-blur: 12px;
+  --shadow-panel: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  --theme-page-image: none;
+
   --skin-font-sans:
     ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
     'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans', Arial, sans-serif,
@@ -183,56 +188,9 @@
   --theme-admin-page-grid:
     linear-gradient(var(--theme-page-grid) 1px, transparent 1px),
     linear-gradient(90deg, var(--theme-page-grid) 1px, transparent 1px);
-
-  --primitive-btn-ring-offset: var(--theme-bg-default);
-  --primitive-btn-focus-ring: #0969da;
-  --primitive-btn-icon-size: 2.25rem;
-  --primitive-btn-icon-radius: 9999px;
-  --primitive-btn-icon-border: var(--theme-border-default);
-  --primitive-btn-icon-bg: rgb(255 255 255 / 0.8);
-  --primitive-btn-icon-shadow: 0 1px 2px rgb(15 23 42 / 0.08);
-  --primitive-btn-icon-fg: var(--theme-fg-default);
-  --primitive-btn-icon-hover-border: rgb(9 105 218 / 0.4);
-  --primitive-btn-icon-hover-bg: rgb(255 255 255 / 0.92);
-  --primitive-btn-icon-hover-fg: #0969da;
-  --primitive-btn-icon-danger-fg: var(--theme-bg-danger-emphasis);
-  --primitive-btn-icon-danger-hover-border: var(--theme-border-danger-hover);
-  --primitive-btn-icon-danger-hover-bg: var(--theme-bg-danger-muted);
-
-  --primitive-icon-ghost-size: 2rem;
-  --primitive-icon-ghost-radius: 0.375rem;
-  --primitive-icon-ghost-border: transparent;
-  --primitive-icon-ghost-bg: transparent;
-  --primitive-icon-ghost-fg: var(--theme-fg-muted);
-  --primitive-icon-ghost-hover-border: var(--theme-border-default);
-  --primitive-icon-ghost-hover-bg: var(--theme-bg-muted);
-  --primitive-icon-ghost-hover-fg: var(--theme-fg-default);
-
-  --primitive-menu-pop-width: 20rem;
-  --primitive-menu-pop-radius: 0.75rem;
-  --primitive-menu-pop-border: var(--theme-border-default);
-  --primitive-menu-pop-bg: var(--theme-bg-default);
-  --primitive-menu-pop-shadow:
-    0 20px 25px -5px rgb(226 232 240 / 0.5), 0 8px 10px -6px rgb(226 232 240 / 0.5);
-
-  --primitive-menu-head-min-height: 3rem;
-  --primitive-menu-head-padding-y: 0.5rem;
-  --primitive-menu-head-padding-x: 1rem;
-  --primitive-menu-item-min-height: 2rem;
-  --primitive-menu-item-radius: 0.375rem;
-  --primitive-menu-item-padding-y: 0.375rem;
-  --primitive-menu-item-padding-x: 0.5rem;
-  --primitive-menu-item-fg: var(--theme-fg-default);
-  --primitive-menu-item-hover-bg: var(--theme-bg-muted);
 }
 
-:root.dark,
-:root.dark[data-theme='default'] {
-  --skin-font-sans:
-    ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
-    'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans', Arial, sans-serif,
-    'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji';
-
+:root.dark {
   --theme-fg-default: #e6edf3;
   --theme-fg-muted: #8b949e;
   --theme-fg-subtle: #6e7681;
@@ -265,15 +223,12 @@
   --theme-border-divider: #30363d;
 
   --theme-fg-strong: #f5f5f5;
-  --theme-fg-on-emphasis: #ffffff;
   --theme-fg-inverse: #0d1117;
-  --theme-fg-action-muted: #94a3b8;
   --theme-fg-control-muted: #737373;
   --theme-fg-control-hover: #d4d4d4;
   --theme-fg-footer: #525252;
 
   --theme-fg-accent: #4493f8;
-  --theme-fg-info: #3b82f6;
   --theme-bg-accent-emphasis: #1f6feb;
   --theme-bg-accent-muted: rgba(56, 139, 253, 0.1);
 
@@ -290,11 +245,8 @@
   --theme-shadow-interactive: rgb(56 139 253 / 0.18);
 
   --theme-bg-success-emphasis: #238636;
-  --theme-bg-success-accent: #059669;
-  --theme-bg-success-translucent: rgb(16 185 129 / 0.65);
   --theme-fg-success: #3fb950;
   --theme-fg-success-muted: #34d399;
-  --theme-fg-success-soft: #34d399;
   --theme-fg-success-strong: #34d399;
   --theme-fg-success-on-muted: #6ee7b7;
   --theme-bg-success-muted: rgb(6 78 59 / 0.3);
@@ -303,14 +255,11 @@
   --theme-border-success-muted: rgb(6 95 70 / 0.4);
 
   --theme-bg-danger-emphasis: #da3633;
-  --theme-bg-danger-accent: #e11d48;
-  --theme-bg-danger-translucent: rgb(244 63 94 / 0.65);
   --theme-fg-danger: #fb7185;
   --theme-fg-danger-muted: #fb7185;
   --theme-fg-danger-soft: #fda4af;
   --theme-bg-danger-muted: rgb(136 19 55 / 0.2);
   --theme-bg-danger-subtle: rgb(244 63 94 / 0.2);
-  --theme-bg-danger-soft: rgb(244 63 94 / 0.1);
   --theme-border-danger-muted: rgb(136 19 55 / 0.4);
   --theme-border-danger-hover: rgb(136 19 55 / 0.4);
   --theme-bg-button-danger-hover: #b62324;
@@ -318,16 +267,12 @@
   --theme-bg-button-secondary-active: #21262d;
 
   --theme-fg-warning: #fbbf24;
-  --theme-bg-warning-accent: #d97706;
-  --theme-bg-warning-translucent: rgb(245 158 11 / 0.65);
   --theme-fg-warning-muted: #fbbf24;
   --theme-fg-warning-strong: #fcd34d;
   --theme-fg-warning-on-muted: #fef3c7;
   --theme-bg-warning-muted: rgb(120 53 15 / 0.2);
   --theme-bg-warning-subtle: rgb(245 158 11 / 0.12);
-  --theme-bg-warning-soft: rgb(245 158 11 / 0.1);
   --theme-border-warning-muted: rgb(245 158 11 / 0.3);
-  --theme-border-warning-soft: rgb(245 158 11 / 0.3);
 
   --theme-border-underline-nav-active: #f78166;
 
@@ -335,12 +280,9 @@
 
   --theme-border-translucent: rgba(255, 255, 255, 0.15);
   --theme-overlay-scrim: rgb(0 0 0 / 0.8);
-  --theme-overlay-scrim-muted: rgb(0 0 0 / 0.2);
   --theme-shadow-soft: 0 20px 25px -5px rgb(0 0 0 / 0.4), 0 8px 10px -6px rgb(0 0 0 / 0.4);
   --theme-shadow-float: 0 25px 50px -12px rgb(0 0 0 / 0.4);
   --theme-tooltip-bg: #374151;
-  --theme-tooltip-border: rgb(55 65 81 / 0.5);
-  --theme-tooltip-fg: #ffffff;
 
   --theme-chart-fill: rgba(56, 139, 253, 0.15);
   --theme-chart-cursor: rgba(139, 148, 158, 0.25);
@@ -352,58 +294,4 @@
   --theme-ring-muted: rgba(139, 148, 158, 0.3);
   --theme-focus-ring: #1f6feb;
   --theme-focus-ring-offset: #0a0a0a;
-
-  --theme-login-page-gradient-light: radial-gradient(
-    circle at 50% 0%,
-    var(--theme-page-gradient-light-start) 0%,
-    var(--theme-bg-muted) 45%,
-    var(--theme-bg-muted) 100%
-  );
-  --theme-login-page-gradient-dark: radial-gradient(
-    circle at 50% 0%,
-    var(--theme-canvas-subtle) 0%,
-    var(--theme-bg-default) 50%,
-    var(--theme-bg-default) 100%
-  );
-  --theme-admin-page-gradient-light: radial-gradient(
-    circle at 50% 0%,
-    var(--theme-page-gradient-light-start) 0%,
-    var(--theme-bg-muted) 45%,
-    var(--theme-bg-muted) 100%
-  );
-  --theme-admin-page-gradient-dark: radial-gradient(
-    circle at 50% 0%,
-    var(--theme-canvas-subtle) 0%,
-    var(--theme-bg-default) 50%,
-    var(--theme-bg-default) 100%
-  );
-  --theme-admin-page-grid:
-    linear-gradient(var(--theme-page-grid) 1px, transparent 1px),
-    linear-gradient(90deg, var(--theme-page-grid) 1px, transparent 1px);
-
-  --primitive-btn-ring-offset: var(--theme-bg-default);
-  --primitive-btn-focus-ring: var(--theme-fg-accent);
-  --primitive-btn-icon-border: var(--theme-border-default);
-  --primitive-btn-icon-bg: rgb(1 4 9 / 0.82);
-  --primitive-btn-icon-shadow: 0 1px 2px rgb(0 0 0 / 0.28);
-  --primitive-btn-icon-fg: var(--theme-fg-default);
-  --primitive-btn-icon-hover-border: rgb(68 147 248 / 0.42);
-  --primitive-btn-icon-hover-bg: rgb(13 17 23 / 0.95);
-  --primitive-btn-icon-hover-fg: var(--theme-fg-accent);
-  --primitive-btn-icon-danger-fg: var(--theme-bg-danger-emphasis);
-  --primitive-btn-icon-danger-hover-border: var(--theme-border-danger-hover);
-  --primitive-btn-icon-danger-hover-bg: var(--theme-bg-danger-muted);
-
-  --primitive-icon-ghost-fg: var(--theme-fg-muted);
-  --primitive-icon-ghost-hover-border: var(--theme-border-default);
-  --primitive-icon-ghost-hover-bg: var(--theme-canvas-subtle);
-  --primitive-icon-ghost-hover-fg: var(--theme-fg-default);
-
-  --primitive-menu-pop-border: var(--theme-border-default);
-  --primitive-menu-pop-bg: var(--theme-bg-default);
-  --primitive-menu-pop-shadow:
-    0 20px 25px -5px rgb(0 0 0 / 0.45), 0 8px 10px -6px rgb(0 0 0 / 0.35);
-
-  --primitive-menu-item-fg: var(--theme-fg-default);
-  --primitive-menu-item-hover-bg: var(--theme-canvas-subtle);
 }

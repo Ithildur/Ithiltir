@@ -30,9 +30,9 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
         )}
         <input
           ref={ref}
-          className={`w-full bg-(--theme-surface-info)/70 backdrop-blur-sm border border-(--theme-border-subtle) dark:border-(--theme-border-default) rounded-md py-1.25 ${
+          className={`ui-input w-full py-1.25 ${
             Icon ? 'pl-9' : 'pl-3'
-          } ${rightElement ? 'pr-9' : 'pr-3'} dark:bg-(--theme-bg-default) text-sm/5 text-(--theme-fg-default) dark:text-(--theme-fg-default) placeholder-(--theme-fg-subtle) focus:outline-none focus:ring-1 focus:ring-(--theme-bg-accent-emphasis) focus:border-(--theme-bg-accent-emphasis) focus:bg-(--theme-bg-default) dark:focus:bg-(--theme-bg-default)/25 transition-[background-color,border-color,box-shadow] shadow-sm ${className}`}
+          } ${rightElement ? 'pr-9' : 'pr-3'} ${className}`}
           {...props}
         />
         {rightElement && (

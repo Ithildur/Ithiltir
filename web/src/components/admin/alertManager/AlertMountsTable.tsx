@@ -57,8 +57,8 @@ export const AlertMountsTable = ({
   return (
     <Card className="overflow-hidden">
       <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm bg-(--theme-bg-default) dark:bg-(--theme-bg-default)">
-          <thead className="border-b border-(--theme-border-subtle) bg-(--theme-bg-muted) text-xs font-semibold text-(--theme-fg-default) dark:border-(--theme-border-default) dark:bg-(--theme-canvas-subtle) dark:text-(--theme-fg-default)">
+        <table className="ui-table w-full text-left text-sm">
+          <thead>
             <tr>
               <th className="w-10 px-3 py-2.5 align-middle">
                 <div className="flex h-5 items-center">

@@ -53,7 +53,7 @@ const BACK_DETAIL_VALUE_CLASS =
   'text-xs font-mono text-(--theme-fg-default) dark:text-(--theme-fg-default) text-right';
 
 const CompactDetailRow: React.FC<CompactDetailRowProps> = ({ label, value, sub }) => (
-  <div className="flex items-center h-6 border-b border-(--theme-border-muted) dark:border-(--theme-border-default) last:border-0 text-xs">
+  <div className="flex items-center min-h-6 border-b border-(--theme-border-muted) dark:border-(--theme-border-default) last:border-0 text-xs">
     <span className={`${BACK_DETAIL_LABEL_CLASS} flex-1`}>{label}</span>
     {sub && (
       <span className="mx-2 text-[10px] text-(--theme-fg-subtle) dark:text-(--theme-fg-control-muted) font-mono tabular-nums min-w-14 text-right">
@@ -65,7 +65,7 @@ const CompactDetailRow: React.FC<CompactDetailRowProps> = ({ label, value, sub }
 );
 
 const DetailPair: React.FC<{ label: string; value: string | number }> = ({ label, value }) => (
-  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center h-6 gap-2 text-xs whitespace-nowrap">
+  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center min-h-6 gap-2 text-xs">
     <span className={`${BACK_DETAIL_LABEL_CLASS} text-left`}>{label}</span>
     <span className={`${BACK_DETAIL_VALUE_CLASS} tabular-nums`}>{value}</span>
   </div>
@@ -79,7 +79,7 @@ interface ConnectionsRowProps {
 }
 
 const ConnectionsRow: React.FC<ConnectionsRowProps> = ({ tcpLabel, udpLabel, tcp, udp }) => (
-  <div className="grid grid-cols-2 gap-4 h-6 border-b border-(--theme-border-muted) dark:border-(--theme-border-default) last:border-0 text-xs">
+  <div className="grid grid-cols-2 gap-4 min-h-6 border-b border-(--theme-border-muted) dark:border-(--theme-border-default) last:border-0 text-xs">
     <DetailPair label={tcpLabel} value={tcp} />
     <DetailPair label={udpLabel} value={udp} />
   </div>
@@ -102,7 +102,7 @@ const BackReadWriteRow: React.FC<BackReadWriteRowProps> = ({
   read,
   write,
 }) => (
-  <div className="flex items-center h-6 border-b border-(--theme-border-muted) dark:border-(--theme-border-default) last:border-0 text-xs">
+  <div className="flex items-center min-h-6 border-b border-(--theme-border-muted) dark:border-(--theme-border-default) last:border-0 text-xs">
     <div className="flex items-center gap-2 flex-1 min-w-0">
       <span className={BACK_DETAIL_LABEL_CLASS}>{label}</span>
       {sub && (

@@ -27,7 +27,7 @@ func (h *handler) deleteHandler(w http.ResponseWriter, r *http.Request, rawID st
 		httperr.Write(w, http.StatusBadRequest, "invalid_theme_id", err.Error())
 		return
 	}
-	if themefs.IsDefault(id) || themefs.IsBuiltin(id) {
+	if themefs.IsReservedID(id) {
 		httperr.Write(w, http.StatusConflict, "builtin_theme_not_deletable", "builtin theme cannot be deleted")
 		return
 	}

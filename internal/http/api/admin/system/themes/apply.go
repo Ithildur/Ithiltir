@@ -25,12 +25,12 @@ func (h *handler) applyHandler(w http.ResponseWriter, r *http.Request, rawID str
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	exists, err := h.themes.ThemeExists(id)
+	active, err := h.themes.LoadActive(id)
 	if err != nil {
 		httperr.Write(w, http.StatusServiceUnavailable, "theme_unavailable", "failed to validate theme")
 		return
 	}
-	if !exists {
+	if active.State != themefs.ActiveReady {
 		httperr.Write(w, http.StatusNotFound, "not_found", "theme not found")
 		return
 	}

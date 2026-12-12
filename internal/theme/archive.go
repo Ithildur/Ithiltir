@@ -3,6 +3,7 @@ package theme
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"image/png"
@@ -48,90 +49,31 @@ type InstallError struct {
 	err  error
 }
 
-func (e *InstallError) Error() string {
-	if e == nil || e.err == nil {
-		return ""
-	}
-	return e.err.Error()
-}
-
-func (e *InstallError) Unwrap() error {
-	if e == nil {
-		return nil
-	}
-	return e.err
-}
-
-func (e *InstallError) Is(target error) bool {
-	return e != nil && target == e.kind
-}
-
-func invalidPackage(err error) error {
-	if err == nil {
-		return nil
-	}
-	return &InstallError{kind: ErrInvalidPackage, err: err}
-}
-
-func themeStorageError(err error) error {
-	if err == nil {
-		return nil
-	}
-	return &InstallError{kind: ErrThemeStorage, err: err}
-}
+func (e *InstallError) Error() string        { return e.err.Error() }
+func (e *InstallError) Unwrap() error        { return e.err }
+func (e *InstallError) Is(target error) bool { return target == e.kind }
 
 func (s *Store) InstallZip(archive []byte) (Installed, error) {
 	root, err := s.rootDir()
 	if err != nil {
-		return Installed{}, themeStorageError(err)
+		return Installed{}, &InstallError{ErrThemeStorage, err}
 	}
 	files, err := readZip(archive)
 	if err != nil {
-		return Installed{}, invalidPackage(err)
+		return Installed{}, &InstallError{ErrInvalidPackage, err}
 	}
 
-	manifestRaw, ok := files["theme.json"]
-	if !ok {
-		return Installed{}, invalidPackage(errors.New("theme.json is required"))
-	}
-	if tokens, ok := files["tokens.css"]; !ok || len(tokens) == 0 {
-		return Installed{}, invalidPackage(errors.New("tokens.css is required"))
-	}
-	if _, ok := files["recipes.css"]; !ok {
-		files["recipes.css"] = []byte{}
-	}
-
-	manifest, err := ParseManifest(manifestRaw)
+	manifest, assets, err := validatePackage(files)
 	if err != nil {
-		return Installed{}, invalidPackage(err)
+		return Installed{}, &InstallError{ErrInvalidPackage, err}
 	}
-	if IsReservedID(manifest.ID) {
-		return Installed{}, invalidPackage(fmt.Errorf("%s is a reserved theme id", manifest.ID))
-	}
-	if _, err := buildActiveCSS(manifest.ID, files["tokens.css"], files["recipes.css"]); err != nil {
-		return Installed{}, invalidPackage(err)
-	}
-	if preview, ok := files["preview.png"]; ok {
-		if err := validatePreview(preview); err != nil {
-			return Installed{}, invalidPackage(err)
-		}
-	}
-	if readme, ok := files["README.md"]; ok {
-		if err := validateReadme(readme); err != nil {
-			return Installed{}, invalidPackage(err)
-		}
-	}
-
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	dir, err := s.themeDir(manifest.ID)
-	if err != nil {
-		return Installed{}, themeStorageError(err)
-	}
+	dir := filepath.Join(root, manifest.ID)
 	tmpDir, err := os.MkdirTemp(root, manifest.ID+".tmp-*")
 	if err != nil {
-		return Installed{}, themeStorageError(fmt.Errorf("create theme temp dir: %w", err))
+		return Installed{}, &InstallError{ErrThemeStorage, fmt.Errorf("create theme temp dir: %w", err)}
 	}
 	cleanup := true
 	defer func() {
@@ -140,19 +82,23 @@ func (s *Store) InstallZip(archive []byte) (Installed, error) {
 		}
 	}()
 
-	for _, name := range allowedFiles {
-		raw, ok := files[name]
-		if !ok {
-			continue
+	if len(assets) > 0 {
+		if err := os.Mkdir(filepath.Join(tmpDir, "assets"), 0755); err != nil {
+			return Installed{}, &InstallError{ErrThemeStorage, err}
+		}
+	}
+	for name, raw := range files {
+		if base, ok := strings.CutPrefix(name, "assets/"); ok {
+			name = "assets/" + assets[base]
 		}
 		if err := os.WriteFile(filepath.Join(tmpDir, name), raw, 0o644); err != nil {
-			return Installed{}, themeStorageError(fmt.Errorf("write %s: %w", name, err))
+			return Installed{}, &InstallError{ErrThemeStorage, fmt.Errorf("write %s: %w", name, err)}
 		}
 	}
 
 	cleanupWarning, err := replaceThemeDir(root, manifest.ID, tmpDir, dir)
 	if err != nil {
-		return Installed{}, themeStorageError(fmt.Errorf("install theme: %w", err))
+		return Installed{}, &InstallError{ErrThemeStorage, fmt.Errorf("install theme: %w", err)}
 	}
 	cleanup = false
 
@@ -161,6 +107,45 @@ func (s *Store) InstallZip(archive []byte) (Installed, error) {
 		HasPreview:     len(files["preview.png"]) > 0,
 		CleanupWarning: cleanupWarning,
 	}, nil
+}
+
+func validatePackage(files map[string][]byte) (Manifest, map[string]string, error) {
+	if len(files["theme.json"]) == 0 {
+		return Manifest{}, nil, errors.New("theme.json is required")
+	}
+	m, err := ParseManifest(files["theme.json"])
+	if err != nil {
+		return Manifest{}, nil, err
+	}
+	if IsReservedID(m.ID) {
+		return Manifest{}, nil, fmt.Errorf("%s is a reserved theme id", m.ID)
+	}
+	if len(files["tokens.css"]) == 0 {
+		return Manifest{}, nil, errors.New("tokens.css is required")
+	}
+	assets := make(map[string]string)
+	for name, raw := range files {
+		if base, ok := strings.CutPrefix(name, "assets/"); ok {
+			if err := validateAsset(base, raw); err != nil {
+				return Manifest{}, nil, fmt.Errorf("%s: %w", name, err)
+			}
+			assets[base] = fmt.Sprintf("%x.%s", sha256.Sum256(raw), base)
+		}
+	}
+	if _, err := parseStyles(m.ID, files["tokens.css"], files["recipes.css"], assets); err != nil {
+		return Manifest{}, nil, err
+	}
+	if preview, ok := files["preview.png"]; ok {
+		if err := validatePreview(preview); err != nil {
+			return Manifest{}, nil, err
+		}
+	}
+	if readme, ok := files["README.md"]; ok {
+		if err := validateReadme(readme); err != nil {
+			return Manifest{}, nil, err
+		}
+	}
+	return m, assets, nil
 }
 
 func replaceThemeDir(root, id, nextDir, targetDir string) (cleanupWarning, err error) {
@@ -212,6 +197,9 @@ func reserveBackupDir(root, id string) (string, error) {
 }
 
 func readZip(archive []byte) (map[string][]byte, error) {
+	if int64(len(archive)) > ArchiveMaxBytes {
+		return nil, errors.New("theme package exceeds archive size limit")
+	}
 	reader, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
 	if err != nil {
 		return nil, fmt.Errorf("read theme archive: %w", err)
@@ -223,20 +211,21 @@ func readZip(archive []byte) (map[string][]byte, error) {
 	files := make(map[string][]byte, len(reader.File))
 	var totalRead int64
 	for _, file := range reader.File {
-		if file.FileInfo().IsDir() {
+		name := file.Name
+		if name == "assets/" && file.Mode().IsDir() {
 			continue
 		}
-
-		path, err := normalizeArchivePath(file.Name)
-		if err != nil {
-			return nil, fmt.Errorf("invalid file path in theme package %q: %w", file.Name, err)
+		if !file.Mode().IsRegular() {
+			return nil, fmt.Errorf("unsupported entry in theme package: %s", name)
 		}
-		if path.Skip {
-			continue
-		}
-		name := path.Name
 		if !slices.Contains(allowedFiles, name) {
-			return nil, fmt.Errorf("unsupported file in theme package: %s", name)
+			base, ok := strings.CutPrefix(name, "assets/")
+			if !ok || !assetName.MatchString(base) {
+				return nil, fmt.Errorf("unsupported file in theme package: %s", name)
+			}
+			if file.UncompressedSize64 > assetLimit {
+				return nil, fmt.Errorf("image exceeds 5 MiB: %s", name)
+			}
 		}
 		if _, exists := files[name]; exists {
 			return nil, fmt.Errorf("duplicate file in theme package: %s", name)
@@ -307,33 +296,4 @@ func validateReadme(raw []byte) error {
 		return errors.New("README.md must be valid UTF-8")
 	}
 	return nil
-}
-
-type archivePath struct {
-	Name string
-	Skip bool
-}
-
-func normalizeArchivePath(name string) (archivePath, error) {
-	name = strings.ReplaceAll(name, "\\", "/")
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return archivePath{Skip: true}, nil
-	}
-	if strings.HasPrefix(name, "__MACOSX/") {
-		return archivePath{Skip: true}, nil
-	}
-	if strings.HasPrefix(name, "/") {
-		return archivePath{}, errors.New("absolute paths are not allowed")
-	}
-	if strings.Contains(name, "/") {
-		return archivePath{}, errors.New("path must be a plain file name")
-	}
-	if name == "." || name == ".." {
-		return archivePath{}, errors.New("path traversal is not allowed")
-	}
-	if strings.Contains(name, "..") {
-		return archivePath{}, errors.New("path traversal is not allowed")
-	}
-	return archivePath{Name: name}, nil
 }

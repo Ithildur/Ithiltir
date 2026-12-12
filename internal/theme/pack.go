@@ -5,8 +5,11 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -28,49 +31,65 @@ func PackDir(sourceDir string) (Manifest, []byte, error) {
 		return Manifest{}, nil, fmt.Errorf("theme source path is not a directory: %s", sourceDir)
 	}
 
-	files := make(map[string][]byte, len(allowedFiles))
-	for _, name := range allowedFiles {
-		raw, readErr := os.ReadFile(filepath.Join(sourceDir, name))
-		if readErr != nil {
-			if errors.Is(readErr, os.ErrNotExist) {
-				continue
-			}
-			return Manifest{}, nil, fmt.Errorf("read %s: %w", name, readErr)
+	names := slices.Clone(allowedFiles)
+	dir := filepath.Join(sourceDir, "assets")
+	if info, err := os.Lstat(dir); err == nil {
+		if !info.IsDir() {
+			return Manifest{}, nil, errors.New("assets must be a directory")
 		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return Manifest{}, nil, err
+		}
+		for _, entry := range entries {
+			if !assetName.MatchString(entry.Name()) {
+				return Manifest{}, nil, fmt.Errorf("unsupported asset %q", entry.Name())
+			}
+			names = append(names, "assets/"+entry.Name())
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return Manifest{}, nil, err
+	}
+	files := make(map[string][]byte)
+	remaining := ExtractedMaxBytes
+	for _, name := range names {
+		path := filepath.Join(sourceDir, name)
+		info, err := os.Lstat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return Manifest{}, nil, err
+		}
+		if !info.Mode().IsRegular() {
+			return Manifest{}, nil, fmt.Errorf("%s must be a regular file", name)
+		}
+		if len(files) >= maxZipEntries {
+			return Manifest{}, nil, errors.New("theme package contains too many entries")
+		}
+		limit := min(remaining, zipEntryLimit)
+		if strings.HasPrefix(name, "assets/") {
+			limit = min(limit, assetLimit)
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return Manifest{}, nil, err
+		}
+		raw, err := io.ReadAll(io.LimitReader(f, limit+1))
+		f.Close()
+		if err != nil {
+			return Manifest{}, nil, err
+		}
+		if int64(len(raw)) > limit {
+			return Manifest{}, nil, fmt.Errorf("theme size limit exceeded at %s", name)
+		}
+		remaining -= int64(len(raw))
 		files[name] = raw
 	}
-
-	manifestRaw, ok := files["theme.json"]
-	if !ok || len(manifestRaw) == 0 {
-		return Manifest{}, nil, errors.New("theme.json is required")
-	}
-	tokens, ok := files["tokens.css"]
-	if !ok || len(tokens) == 0 {
-		return Manifest{}, nil, errors.New("tokens.css is required")
-	}
-	recipes := files["recipes.css"]
-
-	manifest, err := ParseManifest(manifestRaw)
+	manifest, _, err := validatePackage(files)
 	if err != nil {
 		return Manifest{}, nil, err
 	}
-	if IsReservedID(manifest.ID) {
-		return Manifest{}, nil, fmt.Errorf("%s is a reserved theme id", manifest.ID)
-	}
-	if _, err := buildActiveCSS(manifest.ID, tokens, recipes); err != nil {
-		return Manifest{}, nil, err
-	}
-	if preview, ok := files["preview.png"]; ok {
-		if err := validatePreview(preview); err != nil {
-			return Manifest{}, nil, err
-		}
-	}
-	if readme, ok := files["README.md"]; ok {
-		if err := validateReadme(readme); err != nil {
-			return Manifest{}, nil, err
-		}
-	}
-
 	archive, err := buildThemeArchive(files)
 	if err != nil {
 		return Manifest{}, nil, err
@@ -79,30 +98,10 @@ func PackDir(sourceDir string) (Manifest, []byte, error) {
 }
 
 func buildThemeArchive(files map[string][]byte) ([]byte, error) {
-	var totalSize int64
-	for _, name := range allowedFiles {
-		raw, ok := files[name]
-		if !ok {
-			continue
-		}
-		size := int64(len(raw))
-		if size > zipEntryLimit {
-			return nil, fmt.Errorf("file too large in theme package: %s", name)
-		}
-		if totalSize+size > ExtractedMaxBytes {
-			return nil, errors.New("theme package exceeds extracted size limit")
-		}
-		totalSize += size
-	}
-
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
-	for _, name := range allowedFiles {
-		raw, ok := files[name]
-		if !ok {
-			continue
-		}
-
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		raw := files[name]
 		header := &zip.FileHeader{
 			Name:     name,
 			Method:   zip.Deflate,

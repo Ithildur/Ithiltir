@@ -22,7 +22,8 @@ export const Tooltip: React.FC<Props> = ({
   variant = 'default',
   onOpenChange,
 }) => {
-  const [isVisible, setIsVisible] = useState(false);
+  const [portal, setPortal] = useState<HTMLElement | null>(null);
+  const isVisible = portal !== null;
   const [coords, setCoords] = useState({ top: 0, left: 0 });
   const triggerRef = useRef<HTMLDivElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
@@ -36,7 +37,7 @@ export const Tooltip: React.FC<Props> = ({
       window.cancelAnimationFrame(frameRef.current);
       frameRef.current = null;
     }
-    setIsVisible(false);
+    setPortal(null);
     onOpenChange?.(false);
   }, [onOpenChange]);
 
@@ -44,12 +45,13 @@ export const Tooltip: React.FC<Props> = ({
     const tooltip = tooltipRef.current;
     const arrow = arrowRef.current;
     if (!isVisible || !tooltip || !arrow) return;
+    const viewport = tooltip.ownerDocument.documentElement;
     const { width, height } = tooltip.getBoundingClientRect();
-    const left = Math.max(8, Math.min(coords.left - width / 2, window.innerWidth - width - 8));
+    const left = Math.max(8, Math.min(coords.left - width / 2, viewport.clientWidth - width - 8));
     const above = coords.top - height >= 8;
     const top = above
       ? coords.top - height
-      : Math.min(coords.top + 20, window.innerHeight - height - 8);
+      : Math.min(coords.top + 20, viewport.clientHeight - height - 8);
     tooltip.style.left = `${left}px`;
     tooltip.style.top = `${Math.max(8, top)}px`;
     arrow.style.left = `${Math.max(8, Math.min(coords.left - left, width - 8))}px`;
@@ -63,7 +65,7 @@ export const Tooltip: React.FC<Props> = ({
 
   React.useLayoutEffect(() => {
     if (!renderedContent) return;
-    const focused = document.activeElement;
+    const focused = triggerRef.current?.ownerDocument.activeElement;
     const target =
       focused instanceof HTMLElement && triggerRef.current?.contains(focused)
         ? focused
@@ -92,16 +94,17 @@ export const Tooltip: React.FC<Props> = ({
 
   React.useEffect(() => {
     if (!isVisible) return;
+    const owner = triggerRef.current?.ownerDocument.defaultView ?? window;
     const dismissOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') hide();
     };
-    window.addEventListener('resize', hide);
-    window.addEventListener('scroll', hide, true);
-    window.addEventListener('keydown', dismissOnEscape);
+    owner.addEventListener('resize', hide);
+    owner.addEventListener('scroll', hide, true);
+    owner.addEventListener('keydown', dismissOnEscape);
     return () => {
-      window.removeEventListener('resize', hide);
-      window.removeEventListener('scroll', hide, true);
-      window.removeEventListener('keydown', dismissOnEscape);
+      owner.removeEventListener('resize', hide);
+      owner.removeEventListener('scroll', hide, true);
+      owner.removeEventListener('keydown', dismissOnEscape);
     };
   }, [hide, isVisible]);
 
@@ -148,7 +151,7 @@ export const Tooltip: React.FC<Props> = ({
     } else {
       positionFromRect();
     }
-    setIsVisible(true);
+    setPortal(triggerRef.current?.ownerDocument.body ?? null);
     onOpenChange?.(true);
   };
 
@@ -190,7 +193,7 @@ export const Tooltip: React.FC<Props> = ({
               className="absolute top-full left-1/2 -translate-x-1/2 border-4 border-transparent border-t-(--theme-tooltip-bg)"
             />
           </div>,
-          document.body,
+          portal,
         )}
     </>
   );

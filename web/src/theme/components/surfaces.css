@@ -1,0 +1,42 @@
+.ui-card {
+  background: var(--card-bg, var(--theme-bg-default));
+  border-radius: var(--card-radius, 0.25rem);
+  border: var(--card-border, 1px solid var(--theme-border-subtle));
+  box-shadow: var(--card-shadow);
+  backdrop-filter: var(--card-backdrop, blur(var(--surface-blur)));
+}
+
+:where(.dark) .ui-card {
+  border: var(--card-border, 1px solid var(--theme-border-default));
+}
+
+.ui-card-panel {
+  background: var(--card-bg, var(--theme-surface-panel));
+  border-radius: var(--card-radius, var(--radius-panel));
+  backdrop-filter: var(--card-backdrop, none);
+}
+
+.ui-card-strip {
+  overflow: hidden;
+  background: var(--card-bg, var(--theme-surface-summary));
+  border-radius: var(--card-radius, 1rem);
+  backdrop-filter: var(--card-backdrop, none);
+}
+
+.ui-modal {
+  @apply ring-1 ring-(--theme-border-subtle) dark:ring-(--theme-border-default);
+  background: var(--modal-bg);
+  border-radius: var(--modal-radius);
+  box-shadow: var(--tw-ring-shadow), var(--modal-shadow);
+}
+
+.ui-table {
+  background: var(--table-bg);
+}
+
+.ui-table > thead {
+  @apply text-xs font-semibold;
+  background: var(--table-head-bg);
+  color: var(--table-head-fg);
+  border-bottom: 1px solid var(--table-border);
+}

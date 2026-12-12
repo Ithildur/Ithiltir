@@ -61,7 +61,7 @@ export default defineConfig(({ command }) => {
                 cookieDomainRewrite: '',
                 ws: false,
               },
-              '/theme': {
+              '/theme/': {
                 target: devApiTarget,
                 changeOrigin: true,
                 ws: false,

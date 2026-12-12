@@ -48,6 +48,7 @@ export interface UptimeHistory {
 export interface ServerViewModel {
   id: string;
   hostname: string;
+  observedAt: string;
   searchText: string;
   tags: string[];
   uptime: string;
@@ -213,6 +214,7 @@ export const buildServerViewModel = (node: NodeView, sentAtMs: number): ServerVi
   return {
     id: node.node.id,
     hostname: node.node.title,
+    observedAt: node.observation.observed_at,
     searchText,
     tags: node.node.tags ?? [],
     uptime: node.system.uptime_text,

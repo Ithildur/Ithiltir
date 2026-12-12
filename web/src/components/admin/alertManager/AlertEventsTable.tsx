@@ -84,8 +84,8 @@ export const AlertEventsTable: React.FC<Props> = ({ items, loading, customRangeL
 
       <Card className="hidden overflow-hidden md:block">
         <div className="overflow-x-auto">
-          <table className="w-full bg-(--theme-bg-default) text-left text-sm dark:bg-(--theme-bg-default)">
-            <thead className="whitespace-nowrap border-b border-(--theme-border-subtle) bg-(--theme-bg-muted) text-xs font-semibold text-(--theme-fg-default) dark:border-(--theme-border-default) dark:bg-(--theme-canvas-subtle)">
+          <table className="ui-table w-full text-left text-sm">
+            <thead className="whitespace-nowrap">
               <tr>
                 <th className="min-w-56 px-3 py-2.5">{t('admin_alerts_events_col_server')}</th>
                 <th className="w-32 px-3 py-2.5">{t('admin_alerts_events_col_metric')}</th>

@@ -1,17 +1,24 @@
 {
+  "format_version": 2,
   "id": "operator",
   "name": "Operator",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "Ithiltir",
-  "description": "Compact operator skin with a flat top rail and status-strip dashboard.",
-  "skin": {
+  "description": "Compact status strip, green grid and monospace readouts with top navigation.",
+  "layout": {
     "admin": {
-      "shell": "topbar",
+      "navigation": "topbar",
       "frame": "flat"
     },
     "dashboard": {
       "summary": "strip",
-      "density": "compact"
+      "density": "compact",
+      "navigation": "topbar",
+      "nodes": {
+        "view": "table",
+        "details": "drawer",
+        "metrics": "bar"
+      }
     }
   }
 }

@@ -118,13 +118,14 @@ func writeCustomTheme(t *testing.T, root, id, tokens string) {
 
 func validThemeManifest(id, name string) string {
 	return fmt.Sprintf(`{
+  "format_version": 2,
   "id": %q,
   "name": %q,
   "version": "1.0.0",
   "author": "test",
   "description": "test theme",
-  "skin": {
-    "admin": { "shell": "sidebar", "frame": "layered" },
+  "layout": {
+    "admin": { "navigation": "sidebar", "frame": "layered" },
     "dashboard": { "summary": "cards", "density": "comfortable" }
   }
 }`, id, name)

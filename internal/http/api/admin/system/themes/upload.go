@@ -96,15 +96,13 @@ func (h *handler) uploadHandler(w http.ResponseWriter, r *http.Request) {
 			slog.String("theme_id", pkg.Manifest.ID),
 		)
 	}
-	now := time.Now()
-
-	response.WriteJSON(w, http.StatusCreated, themeView(
-		pkg.Manifest,
-		false,
-		active,
-		deletable,
-		&now,
-		&now,
-		pkg.HasPreview,
-	))
+	now := time.Now().UTC().Format(time.RFC3339)
+	response.WriteJSON(w, http.StatusCreated, packageView{
+		Manifest:   pkg.Manifest,
+		Active:     active,
+		Deletable:  deletable,
+		HasPreview: pkg.HasPreview,
+		CreatedAt:  &now,
+		UpdatedAt:  &now,
+	})
 }

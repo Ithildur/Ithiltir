@@ -5,11 +5,13 @@ import LoginPage from '@pages/LoginPage';
 import FullScreenLoader from '@components/ui/FullScreenLoader';
 import { useI18n, type TranslationKey } from '@i18n';
 import { useAuthStore } from '@stores/authStore';
+import { useThemeStore } from '@stores/themeStore';
 import { refreshStatisticsAccess, useStatisticsAccessStore } from '@stores/statisticsAccessStore';
 import { DashVersionRuntime } from '@runtime/DashVersionRuntime';
 import { TrafficRebuildRuntime } from '@runtime/TrafficRebuildRuntime';
 import { isCanceledRequestError } from '@utils/errors';
 
+const ThemeStudioPage = React.lazy(() => import('@pages/ThemeStudioPage'));
 const AdminConsolePage = React.lazy(() => import('@pages/AdminConsolePage'));
 const StatisticsPage = React.lazy(() => import('@pages/statistics/Page'));
 const TrafficPage = React.lazy(() => import('@pages/traffic/Page'));
@@ -23,9 +25,11 @@ type LoginRedirectState = {
   };
 };
 
-const LazyPage: React.FC<{ children: React.ReactElement }> = ({ children }) => (
-  <React.Suspense fallback={<FullScreenLoader />}>{children}</React.Suspense>
-);
+const PageBoundary: React.FC<React.PropsWithChildren> = ({ children }) => {
+  const ready = useThemeStore((state) => state.themeCSS !== null);
+  if (!ready) return <FullScreenLoader />;
+  return <React.Suspense fallback={<FullScreenLoader />}>{children}</React.Suspense>;
+};
 
 const SkipToMain: React.FC = () => {
   const { t } = useI18n();
@@ -141,15 +145,30 @@ const App: React.FC = () => (
     <DashVersionRuntime />
     <TrafficRebuildRuntime />
     <Routes>
-      <Route path="/login" element={<LoginPage />} />
+      <Route
+        path="/login"
+        element={
+          <PageBoundary>
+            <LoginPage />
+          </PageBoundary>
+        }
+      />
       <Route path="/" element={<DashboardPage />} />
+      <Route
+        path="/theme-studio"
+        element={
+          <PageBoundary>
+            <ThemeStudioPage />
+          </PageBoundary>
+        }
+      />
       <Route
         path="/pve/:serverId"
         element={
           <RequireStatisticsAccess kind="pve">
-            <LazyPage>
+            <PageBoundary>
               <PVEPage />
-            </LazyPage>
+            </PageBoundary>
           </RequireStatisticsAccess>
         }
       />
@@ -157,9 +176,9 @@ const App: React.FC = () => (
         path="/statistics/:serverId"
         element={
           <RequireStatisticsAccess kind="history">
-            <LazyPage>
+            <PageBoundary>
               <StatisticsPage />
-            </LazyPage>
+            </PageBoundary>
           </RequireStatisticsAccess>
         }
       />
@@ -167,9 +186,9 @@ const App: React.FC = () => (
         path="/traffic/:serverId"
         element={
           <RequireStatisticsAccess kind="traffic">
-            <LazyPage>
+            <PageBoundary>
               <TrafficPage />
-            </LazyPage>
+            </PageBoundary>
           </RequireStatisticsAccess>
         }
       />
@@ -177,9 +196,9 @@ const App: React.FC = () => (
         path="/admin"
         element={
           <RequireAuth>
-            <LazyPage>
+            <PageBoundary>
               <AdminConsolePage />
-            </LazyPage>
+            </PageBoundary>
           </RequireAuth>
         }
       />

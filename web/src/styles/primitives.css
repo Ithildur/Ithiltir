@@ -52,11 +52,15 @@
 }
 
 .theme-admin-page-gradient-light {
-  background: var(--theme-admin-page-gradient-light);
+  background:
+    var(--admin-image) center / cover,
+    var(--theme-admin-page-gradient-light);
 }
 
 .theme-admin-page-gradient-dark {
-  background: var(--theme-admin-page-gradient-dark);
+  background:
+    var(--admin-image) center / cover,
+    var(--theme-admin-page-gradient-dark);
 }
 
 .theme-admin-page-grid {
@@ -227,4 +231,11 @@
 .menu-item-hover:focus-visible {
   background: var(--primitive-menu-item-hover-bg, var(--theme-bg-muted));
   outline: none;
+}
+
+.dashboard-header .menu-pop {
+  right: 0.5rem;
+  max-width: calc(100% - 1rem);
+  max-height: 80dvh;
+  overflow-y: auto;
 }

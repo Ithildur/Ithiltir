@@ -55,7 +55,7 @@ const AdminConsolePage: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
   const { t } = useI18n();
   const brand = useSiteBrandStore((state) => state.brand);
-  const theme = useThemeStore((state) => state.themeManifest.skin);
+  const adminLayout = useThemeStore((state) => state.themeManifest.layout.admin);
 
   React.useEffect(() => {
     const next = tabFromParams(searchParams);
@@ -89,8 +89,8 @@ const AdminConsolePage: React.FC = () => {
 
   const activeTabMeta = tabs.find((tab) => tab.key === activeTab) ?? tabs[0];
   const ActiveTabComponent = tabComponents[activeTab];
-  const topbarShell = theme.admin.shell === 'topbar';
-  const flatFrame = theme.admin.frame === 'flat';
+  const topbarShell = adminLayout.navigation === 'topbar';
+  const flatFrame = adminLayout.frame === 'flat';
   const versionLabel = dashVersion ? `Dash ${dashVersion}` : 'Dash';
 
   React.useEffect(() => {
@@ -108,6 +108,7 @@ const AdminConsolePage: React.FC = () => {
 
   return (
     <div
+      data-page="admin"
       className={`min-h-screen text-(--theme-fg-default) dark:text-(--theme-fg-strong) font-sans flex overflow-hidden ${
         flatFrame ? 'bg-(--theme-bg-muted)' : 'bg-(--theme-bg-muted) dark:bg-(--theme-bg-default)'
       }`}

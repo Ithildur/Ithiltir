@@ -11,6 +11,44 @@ import (
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
+type runtimeResponse struct {
+	Manifest  *themefs.Manifest `json:"manifest"`
+	CSS       string            `json:"css"`
+	CustomCSS string            `json:"custom_css,omitempty"`
+}
+
+func runtimeRoute(r *routes.Blueprint, h *handler, method string) {
+	r.Handle(method, "/runtime.json", "Read active theme layout and styles", h.runtimeHandler)
+}
+
+func (h *handler) runtimeHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	active, err := h.active(r.Context())
+	if err != nil {
+		h.logger.Warn("failed to load active theme", slog.Any("err", err))
+		http.Error(w, "theme unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	overrides, err := h.themes.Overrides()
+	if err != nil {
+		h.logger.Warn("failed to read administrator CSS", slog.Any("err", err))
+		http.Error(w, "theme unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	var out runtimeResponse
+	if overrides.Enabled {
+		out.CustomCSS = overrides.CSS
+	}
+	if !themefs.IsDefault(active.ResolvedID) {
+		out.Manifest = &active.Manifest
+		out.CSS = string(active.CSS)
+	} else if out.CustomCSS == "" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	response.WriteJSON(w, http.StatusOK, out)
+}
+
 func activeCSSRoute(r *routes.Blueprint, h *handler, method string) {
 	r.Handle(
 		method,

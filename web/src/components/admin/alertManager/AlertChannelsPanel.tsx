@@ -267,8 +267,8 @@ const AlertChannelsPanel: React.FC<Props> = ({
 
       <Card className="overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="min-w-6xl w-full text-left text-sm bg-(--theme-bg-default) dark:bg-(--theme-bg-default)">
-            <thead className="bg-(--theme-bg-muted) dark:bg-(--theme-canvas-subtle) text-(--theme-fg-default) dark:text-(--theme-fg-default) text-xs font-semibold border-b border-(--theme-border-subtle) dark:border-(--theme-border-default)">
+          <table className="ui-table min-w-6xl w-full text-left text-sm">
+            <thead>
               <tr>
                 <th scope="col" className="min-w-52 px-4 py-3 align-middle">
                   {t('admin_alerts_channels_col_name')}

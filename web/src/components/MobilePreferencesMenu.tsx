@@ -5,7 +5,7 @@ import { useI18n } from '@i18n';
 import Button from '@components/ui/Button';
 import ThemeToggle from '@components/ui/ThemeToggle';
 
-const MobilePreferencesMenu = () => {
+const MobilePreferencesMenu = ({ children }: React.PropsWithChildren) => {
   const { lang, setLang, t } = useI18n();
   const [isPreferencesOpen, setIsPreferencesOpen] = React.useState(false);
   const preferencesRef = React.useRef<HTMLDivElement>(null);
@@ -22,12 +22,23 @@ const MobilePreferencesMenu = () => {
   }, [isPreferencesOpen]);
 
   return (
-    <div className="relative group md:hidden" ref={preferencesRef}>
+    <div
+      className={children ? 'group md:hidden' : 'relative group md:hidden'}
+      ref={preferencesRef}
+      onKeyDown={(event) => {
+        if (isPreferencesOpen && event.key === 'Escape') {
+          setIsPreferencesOpen(false);
+          preferencesRef.current?.querySelector('button')?.focus();
+        }
+      }}
+    >
       <Button
         type="button"
         onClick={() => setIsPreferencesOpen((prev) => !prev)}
         variant="icon"
-        aria-label={t('theme')}
+        aria-label={t(children ? 'settings' : 'theme')}
+        aria-expanded={isPreferencesOpen}
+        aria-haspopup="dialog"
         icon={SlidersHorizontal}
       />
       {isPreferencesOpen && (
@@ -64,6 +75,7 @@ const MobilePreferencesMenu = () => {
               actionLabel={t('admin_change_theme')}
               className="menu-item menu-item-hover justify-start"
             />
+            {children}
           </div>
         </div>
       )}

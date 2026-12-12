@@ -3,6 +3,9 @@ import { createPortal } from 'react-dom';
 import X from 'lucide-react/dist/esm/icons/x';
 import { useI18n } from '@i18n';
 
+const focusableSelector =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 interface ModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -25,26 +28,22 @@ export const Modal: React.FC<ModalProps> = ({
   ariaLabel,
 }) => {
   const dialogRef = React.useRef<HTMLDivElement>(null);
-  const lastActiveRef = React.useRef<HTMLElement | null>(null);
 
   React.useEffect(() => {
     if (!isOpen) return;
-    lastActiveRef.current = document.activeElement as HTMLElement | null;
+    const lastActive = document.activeElement;
     const dialog = dialogRef.current;
     if (!dialog) return;
 
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
-    const focusableSelector =
-      'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
-    const focusables = Array.from(dialog.querySelectorAll<HTMLElement>(focusableSelector));
-    const target = focusables[0] ?? dialog;
+    const target = dialog.querySelector<HTMLElement>(focusableSelector) ?? dialog;
     target.focus();
 
     return () => {
       document.body.style.overflow = prevOverflow;
-      lastActiveRef.current?.focus?.();
+      if (lastActive instanceof HTMLElement || lastActive instanceof SVGElement) lastActive.focus();
     };
   }, [isOpen]);
 
@@ -58,10 +57,7 @@ export const Modal: React.FC<ModalProps> = ({
     }
     if (event.key !== 'Tab') return;
 
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    const focusableSelector =
-      'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    const dialog = event.currentTarget;
     const focusables = Array.from(dialog.querySelectorAll<HTMLElement>(focusableSelector)).filter(
       (el) => !el.hasAttribute('disabled') && !el.getAttribute('aria-hidden'),
     );
@@ -97,7 +93,7 @@ export const Modal: React.FC<ModalProps> = ({
       />
       <div
         ref={dialogRef}
-        className={`relative w-full ${maxWidth} bg-(--theme-bg-default) dark:bg-(--theme-bg-inset) rounded-xl shadow-2xl ring-1 ring-(--theme-border-subtle) dark:ring-(--theme-border-default) overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-200 motion-reduce:animate-none ${className}`}
+        className={`relative w-full ${maxWidth} ui-modal overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-200 motion-reduce:animate-none ${className}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={ariaLabelledby}

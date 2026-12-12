@@ -1,0 +1,24 @@
+{
+  "format_version": 2,
+  "id": "frost",
+  "name": "Frost",
+  "version": "1.0.0",
+  "author": "Community",
+  "description": "Translucent panels, teal controls and soft gradients in ice blue and indigo.",
+  "layout": {
+    "admin": {
+      "navigation": "sidebar",
+      "frame": "layered"
+    },
+    "dashboard": {
+      "summary": "cards",
+      "density": "comfortable",
+      "navigation": "topbar",
+      "nodes": {
+        "view": "grid",
+        "details": "expand",
+        "metrics": "ring"
+      }
+    }
+  }
+}

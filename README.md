@@ -73,6 +73,8 @@ See [Node deployment](deploy/node/README.md#optional-pve-monitoring) for install
 
 ## Documentation
 
+Open `/theme-studio` to edit and preview a theme. Dash accepts v2 packages only. Run `dash pack-theme -src web/src/theme/starter -out frost.zip` to package the [starter](web/src/theme/starter). See the [theme author guide](docs/themes.md) for migration, assets and recovery.
+
 [Documentation site](https://www.ithiltir.dev/en/)
 
 | Document | Contents |
@@ -80,6 +82,7 @@ See [Node deployment](deploy/node/README.md#optional-pve-monitoring) for install
 | [Quick start](https://www.ithiltir.dev/en/docs/QuickStart) | Install Dash and connect the first node |
 | [Installation](https://www.ithiltir.dev/en/docs/Install) | Production deployment, proxies, platforms, and upgrades |
 | [Operations](https://www.ithiltir.dev/en/docs/Operations) | Backup, retention, capacity, security, and troubleshooting |
+| [Theme development](https://www.ithiltir.dev/en/docs/Guides/ThemeAuthoring) · [Package reference](https://www.ithiltir.dev/en/docs/Reference/ThemePackage) | Studio, layout, styles and packaging |
 | [Site branding](https://www.ithiltir.dev/en/docs/Config/Themes#site-branding) | Logo, page title and topbar text |
 | [Architecture](docs/architecture.md) | Runtime ownership, data flow, storage, alerts, and updates |
 | [API](docs/api.md) | HTTP routes and wire contracts |

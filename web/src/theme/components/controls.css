@@ -1,0 +1,46 @@
+.ui-button {
+  @apply flex items-center justify-center gap-2 font-medium text-sm tracking-tight;
+  @apply transition-[color,background-color,border-color,box-shadow,transform] duration-200 motion-reduce:transition-none;
+  @apply focus:outline-none focus-visible:ring-2 focus-visible:ring-(--theme-focus-ring) focus-visible:ring-offset-2 focus-visible:ring-offset-(--theme-focus-ring-offset);
+  @apply disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98];
+  border-radius: var(--button-radius);
+}
+
+.ui-button-primary,
+.ui-button-secondary,
+.ui-button-danger {
+  border: 1px solid var(--button-border);
+  color: var(--theme-fg-on-emphasis);
+  @apply active:shadow-none;
+}
+
+.ui-button-primary {
+  color: var(--button-primary-fg);
+  @apply bg-(--button-primary-bg) hover:bg-(--button-primary-hover) active:bg-(--button-primary-active);
+  @apply shadow-(--button-shadow);
+}
+
+.ui-button-secondary {
+  color: var(--theme-fg-default);
+  @apply bg-(--button-secondary-bg) hover:bg-(--button-secondary-hover) active:bg-(--button-secondary-active);
+  @apply shadow-(--button-secondary-shadow);
+}
+
+.ui-button-danger {
+  @apply bg-(--button-danger-bg) hover:bg-(--button-danger-hover) active:bg-(--button-danger-active);
+  @apply shadow-(--button-danger-shadow);
+}
+
+.ui-button-ghost {
+  @apply bg-(--theme-bg-muted) text-(--theme-fg-muted) dark:bg-(--theme-canvas-subtle);
+}
+
+.ui-input {
+  background-color: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-radius: var(--input-radius);
+  @apply backdrop-blur-sm text-sm/5 text-(--theme-fg-default) placeholder-(--theme-fg-subtle) shadow-sm;
+  @apply focus:outline-none focus:ring-1 focus:ring-(--input-focus) focus:border-(--input-focus);
+  @apply focus:bg-(--theme-bg-default) dark:focus:bg-(--theme-bg-default)/25;
+  @apply transition-[background-color,border-color,box-shadow] motion-reduce:transition-none;
+}

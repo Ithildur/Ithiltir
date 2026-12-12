@@ -4,6 +4,14 @@
 
 按版本从新到旧列出升级时需要调整的客户端、配置和部署脚本。
 
+## 0.4.2（2026-12-12）
+
+从 `0.4.1` 升级前，备份 PostgreSQL、`$DASH_HOME/themes/` 和原始主题包。迁移 `0017` 新增流量统计方向 `max_bucket_p95` 和月度快照列。迁移后不能只换回旧二进制。
+
+主题包必须显式声明 `"format_version": 2` 和 `layout` 对象。旧包需将 `skin` 改为 `layout`，将 `admin.shell` 改为 `admin.navigation`。移除选择器中的 `[data-theme=…]`，把组件变量移到 `recipes.css`，按[主题制作指南](themes_CN.md)用原 ID 重新打包上传。未迁移的已选主题标记为 `broken`，页面回退到默认主题。
+
+读取主题清单、主题列表和上传响应的客户端需改读 `layout` 和 `layout.admin.navigation`。选择 `max_bucket_p95` 后，流量 API 省略 `selected_p95_direction`。旧月度快照的 `selected_p95_bytes_per_sec` 可能为 `null`。
+
 ## 0.4.1（2026-11-23）
 
 ### 指标响应

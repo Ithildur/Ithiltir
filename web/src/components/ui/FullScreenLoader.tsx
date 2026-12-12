@@ -11,7 +11,7 @@ const FullScreenLoader: React.FC = () => {
       aria-live="polite"
     >
       <div
-        className="size-6 border-2 border-(--theme-border-hover) dark:border-(--theme-border-default) border-t-(--theme-fg-interactive) rounded-full animate-spin"
+        className="size-6 border-2 border-(--theme-border-hover) dark:border-(--theme-border-default) border-t-(--theme-fg-interactive) rounded-full animate-spin motion-reduce:animate-none"
         aria-hidden="true"
       />
       <span className="sr-only">{t('loading')}</span>

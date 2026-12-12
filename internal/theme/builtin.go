@@ -4,8 +4,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
-	"path/filepath"
-	"sort"
+	"path"
 )
 
 const builtinRoot = "builtin"
@@ -13,8 +12,8 @@ const builtinRoot = "builtin"
 //go:embed builtin/*/*
 var builtinFS embed.FS
 
-func BuiltinManifest(id string) (Manifest, error) {
-	raw, err := builtinFS.ReadFile(filepath.ToSlash(filepath.Join(builtinRoot, id, "theme.json")))
+func builtinManifest(id string) (Manifest, error) {
+	raw, err := builtinFS.ReadFile(path.Join(builtinRoot, id, "theme.json"))
 	if err != nil {
 		return Manifest{}, fmt.Errorf("read builtin manifest: %w", err)
 	}
@@ -22,63 +21,55 @@ func BuiltinManifest(id string) (Manifest, error) {
 }
 
 func BuiltinCSS(id string) ([]byte, error) {
-	tokens, err := builtinFS.ReadFile(filepath.ToSlash(filepath.Join(builtinRoot, id, "tokens.css")))
+	tokens, err := builtinFS.ReadFile(path.Join(builtinRoot, id, "tokens.css"))
 	if err != nil {
 		return nil, fmt.Errorf("read builtin tokens: %w", err)
 	}
-	recipes, err := builtinFS.ReadFile(filepath.ToSlash(filepath.Join(builtinRoot, id, "recipes.css")))
+	recipes, err := builtinFS.ReadFile(path.Join(builtinRoot, id, "recipes.css"))
 	if err != nil {
 		return nil, fmt.Errorf("read builtin recipes: %w", err)
 	}
-	return buildActiveCSS(id, tokens, recipes)
+	styles, err := parseStyles(id, tokens, recipes, nil)
+	if err != nil {
+		return nil, err
+	}
+	return styles.render(), nil
 }
 
-func BuiltinPreview(id string) ([]byte, error) {
-	raw, err := builtinFS.ReadFile(filepath.ToSlash(filepath.Join(builtinRoot, id, "preview.png")))
+func builtinPreview(id string) ([]byte, error) {
+	raw, err := builtinFS.ReadFile(path.Join(builtinRoot, id, "preview.png"))
 	if err != nil {
 		return nil, fmt.Errorf("read builtin preview: %w", err)
 	}
 	return raw, nil
 }
 
-func BuiltinManifestIDs() ([]string, error) {
-	entries, err := fs.ReadDir(builtinFS, builtinRoot)
+func ListBuiltin() ([]Listing, error) {
+	entries, err := builtinFS.ReadDir(builtinRoot)
 	if err != nil {
 		return nil, fmt.Errorf("read builtin theme dir: %w", err)
 	}
-
-	ids := make([]string, 0, len(entries))
+	items := make([]Listing, 0, len(entries))
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
 		}
-		ids = append(ids, entry.Name())
+		manifest, err := builtinManifest(entry.Name())
+		if err != nil {
+			return nil, err
+		}
+		if manifest.ID != DefaultID {
+			items = append(items, Listing{Manifest: manifest, HasPreview: builtinFile(manifest.ID, "preview.png")})
+		}
 	}
-	sort.Strings(ids)
-	return ids, nil
+	return items, nil
 }
 
-func ListBuiltinManifests() ([]Manifest, error) {
-	ids, err := BuiltinManifestIDs()
-	if err != nil {
-		return nil, err
-	}
-
-	out := make([]Manifest, 0, len(ids))
-	for _, id := range ids {
-		item, itemErr := BuiltinManifest(id)
-		if itemErr != nil {
-			return nil, itemErr
-		}
-		out = append(out, item)
-	}
-	return out, nil
+func builtinFile(id, name string) bool {
+	info, err := fs.Stat(builtinFS, path.Join(builtinRoot, id, name))
+	return err == nil && info.Mode().IsRegular()
 }
 
 func IsBuiltin(id string) bool {
-	if id == "" {
-		return false
-	}
-	_, err := BuiltinManifest(id)
-	return err == nil
+	return builtinFile(id, "theme.json")
 }

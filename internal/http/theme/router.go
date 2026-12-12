@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"dash/internal/http/theme/assets"
 	"dash/internal/infra"
 	systemstore "dash/internal/store/system"
 	themefs "dash/internal/theme"
@@ -25,11 +26,12 @@ func Router(st *systemstore.Store, themes *themefs.Store) *routes.Blueprint {
 	}
 
 	r := routes.NewBlueprint(routes.DefaultTags("theme"))
-	activeCSSRoute(r, h, http.MethodGet)
-	activeCSSRoute(r, h, http.MethodHead)
-	activeManifestRoute(r, h, http.MethodGet)
-	activeManifestRoute(r, h, http.MethodHead)
-	previewRoute(r, h, http.MethodGet)
-	previewRoute(r, h, http.MethodHead)
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		runtimeRoute(r, h, method)
+		activeCSSRoute(r, h, method)
+		activeManifestRoute(r, h, method)
+		previewRoute(r, h, method)
+	}
+	r.Include("/assets", assets.Router(themes))
 	return r
 }

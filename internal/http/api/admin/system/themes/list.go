@@ -3,6 +3,7 @@ package themes
 import (
 	"log/slog"
 	"net/http"
+	"slices"
 
 	"dash/internal/http/httperr"
 	themefs "dash/internal/theme"
@@ -61,17 +62,30 @@ func (h *handler) listHandler(w http.ResponseWriter, r *http.Request) {
 		)
 	}
 
-	builtin, err := h.builtinViews(r.Context(), state.ResolvedID)
+	builtin, err := themefs.ListBuiltin()
 	if err != nil {
 		httperr.Write(w, http.StatusInternalServerError, "theme_unavailable", "failed to load builtin themes")
 		return
 	}
 
 	items := make([]packageView, 0, len(custom)+len(builtin)+1)
-	items = append(items, builtin...)
-
+	for _, item := range builtin {
+		items = append(items, packageView{
+			Manifest:   item.Manifest,
+			BuiltIn:    true,
+			Active:     item.Manifest.ID == state.ResolvedID,
+			HasPreview: item.HasPreview,
+		})
+	}
 	for _, item := range custom {
-		items = append(items, customView(item, item.Manifest.ID == state.ResolvedID))
+		active := item.Manifest.ID == state.ResolvedID
+		items = append(items, packageView{
+			Manifest:   item.Manifest,
+			Active:     active,
+			Deletable:  !active,
+			UpdatedAt:  formatTimePtr(item.UpdatedAt),
+			HasPreview: item.HasPreview,
+		})
 	}
 	items = markActiveIssue(items, state)
 
@@ -82,19 +96,14 @@ func markActiveIssue(items []packageView, state themefs.Active) []packageView {
 	if state.State != themefs.ActiveMissing && state.State != themefs.ActiveBroken {
 		return items
 	}
-	for i := range items {
-		if items[i].ID != state.ConfiguredID {
-			continue
-		}
-		items[i].Active = false
-		items[i].Deletable = false
-		items[i].Missing = state.State == themefs.ActiveMissing
-		items[i].Broken = state.State == themefs.ActiveBroken
-		return items
+	i := slices.IndexFunc(items, func(item packageView) bool { return item.ID == state.ConfiguredID })
+	if i < 0 {
+		i = len(items)
+		items = append(items, unavailableView(state.ConfiguredID))
 	}
-
-	if state.State == themefs.ActiveMissing {
-		return append(items, missingView(state.ConfiguredID))
-	}
-	return append(items, brokenView(state.ConfiguredID))
+	items[i].Active = false
+	items[i].Deletable = false
+	items[i].Missing = state.State == themefs.ActiveMissing
+	items[i].Broken = state.State == themefs.ActiveBroken
+	return items
 }

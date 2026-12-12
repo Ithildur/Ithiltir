@@ -119,8 +119,8 @@ const NodeTable: React.FC<Props> = ({
   };
 
   return (
-    <table className="w-full text-sm text-left bg-(--theme-bg-default) dark:bg-(--theme-bg-default)">
-      <thead className="bg-(--theme-bg-muted) dark:bg-(--theme-canvas-subtle) text-(--theme-fg-default) dark:text-(--theme-fg-default) text-xs font-semibold whitespace-nowrap border-b border-(--theme-border-subtle) dark:border-(--theme-border-default)">
+    <table className="ui-table w-full text-sm text-left">
+      <thead className="whitespace-nowrap">
         <tr>
           <th className="px-3 py-2.5 w-10"></th>
           <th className="px-3 py-2.5 min-w-72">{t('admin_nodes_column_node')}</th>

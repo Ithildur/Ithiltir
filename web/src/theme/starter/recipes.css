@@ -1,0 +1,46 @@
+:root {
+  --card-bg: var(--local-glass);
+  --card-border: 1px solid var(--local-rim);
+  --card-radius: var(--radius-panel);
+  --card-backdrop: blur(var(--surface-blur));
+  --card-shadow: var(--shadow-panel);
+  --dashboard-throughput-column: 1 / -1;
+
+  --button-radius: var(--radius-control);
+  --button-primary-bg: var(--local-ice);
+  --button-primary-hover: #045864;
+  --button-primary-active: #064655;
+  --button-secondary-bg: var(--theme-bg-default);
+  --button-secondary-hover: var(--theme-bg-accent-muted);
+  --button-secondary-active: var(--theme-bg-muted);
+  --button-border: rgb(32 91 118 / 20%);
+  --button-shadow: 0 2px 4px rgb(18 76 101 / 14%), inset 0 1px rgb(255 255 255 / 16%);
+  --input-bg: var(--theme-bg-default);
+  --input-border: var(--theme-border-default);
+  --input-radius: var(--radius-control);
+  --input-focus: var(--local-ice);
+
+  --table-bg: transparent;
+  --table-head-bg: var(--theme-bg-accent-muted);
+  --table-head-fg: var(--theme-fg-strong);
+  --table-border: var(--theme-border-subtle);
+  --modal-radius: var(--radius-panel);
+  --modal-bg: var(--theme-bg-default);
+  --login-card-bg: var(--local-glass);
+  --login-card-radius: 1.25rem;
+  --primitive-btn-focus-ring: var(--local-ice);
+  --primitive-btn-icon-bg: var(--local-glass);
+  --primitive-btn-icon-hover-border: var(--local-ice);
+  --primitive-btn-icon-hover-fg: var(--local-ice);
+  --primitive-btn-icon-hover-bg: var(--theme-bg-default);
+  --primitive-menu-pop-radius: var(--radius-panel);
+  --primitive-menu-pop-shadow: var(--shadow-panel);
+}
+
+:root.dark {
+  --button-primary-fg: #082b37;
+  --button-primary-hover: #a5efea;
+  --button-primary-active: #51ccc7;
+  --button-border: var(--local-rim);
+  --input-bg: var(--theme-bg-inset);
+}

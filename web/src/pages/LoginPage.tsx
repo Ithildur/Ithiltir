@@ -145,7 +145,10 @@ const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-(--theme-page-bg) text-(--theme-fg-default) dark:bg-(--theme-bg-default) dark:text-(--theme-fg-strong) font-sans flex items-center justify-center p-4 relative overflow-hidden">
+    <div
+      data-page="login"
+      className="min-h-screen bg-(--theme-page-bg) text-(--theme-fg-default) dark:bg-(--theme-bg-default) dark:text-(--theme-fg-strong) font-sans flex items-center justify-center p-4 relative overflow-hidden"
+    >
       <div className="fixed inset-0 z-0 pointer-events-none">
         <div className="theme-login-page-gradient-light absolute inset-0 dark:hidden" />
 
@@ -155,7 +158,7 @@ const LoginPage: React.FC = () => {
       </div>
 
       <main id="main-content" tabIndex={-1} className="w-full max-w-lg z-10">
-        <div className="bg-(--theme-surface-overlay) backdrop-blur-xl border border-(--theme-border-subtle) dark:border-(--theme-border-default) rounded-2xl shadow-2xl overflow-hidden relative group">
+        <div className="login-card overflow-hidden relative group">
           <div className="theme-login-card-edge absolute inset-x-0 top-0 h-px transition-all duration-500 motion-reduce:transition-none" />
           <div className="absolute top-4 right-4">
             <ThemeToggle size="sm" variant="soft" />

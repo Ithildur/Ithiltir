@@ -1,1 +1,5 @@
-@import './themes/default.css';
+@import './themes/default.css' layer(theme-fallback);
+@import './recipes.css' layer(theme-fallback);
+@import './components/controls.css' layer(components);
+@import './components/surfaces.css' layer(components);
+@import './pages.css' layer(components);
