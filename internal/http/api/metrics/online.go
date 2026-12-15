@@ -37,7 +37,7 @@ type onlinePoint struct {
 func (h *handler) onlineRoute(r *routes.Blueprint) {
 	r.Get(
 		"/online",
-		"Fetch metrics online status",
+		"Deprecated: fetch sample-based online status",
 		h.onlineHandler,
 		routes.Tags("metrics"),
 		routes.Auth(routes.AuthOptional),
@@ -46,6 +46,7 @@ func (h *handler) onlineRoute(r *routes.Blueprint) {
 }
 
 func (h *handler) onlineHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Deprecation", "@1797292800") // 2026-12-15 UTC (RFC 9745)
 	in, err := parseOnline(r)
 	if err != nil {
 		httperr.TryWrite(w, httperr.InvalidRequest(err))

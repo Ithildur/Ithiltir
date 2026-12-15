@@ -94,3 +94,28 @@ func TestIntegrationFrontMetrics(t *testing.T) {
 		}
 	}
 }
+
+func TestIntegrationDeprecatedOnline(t *testing.T) {
+	db := pgtest.NewDB(t)
+	srv := model.Server{Name: "public", Secret: "visible", IsGuestVisible: true}
+	if err := db.Create(&srv).Error; err != nil {
+		t.Fatal(err)
+	}
+	handler := newTestHandler(t, store.New(db, nil, time.UTC, pgtest.ConfigCipher(t)))
+	for period, step := range map[string]int{"24h": 1800, "7d": 12600} {
+		path := "/api/metrics/online?server_id=" + strconv.FormatInt(srv.ID, 10) + "&range=" + period
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != 200 || w.Header().Get("Deprecation") != "@1797292800" {
+			t.Fatalf("GET %s: %d %s, deprecation %q", path, w.Code, w.Body, w.Header().Get("Deprecation"))
+		}
+		var online struct {
+			ServerID int64      `json:"server_id"`
+			StepSec  int        `json:"step_sec"`
+			Points   []struct{} `json:"points"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &online); err != nil || online.ServerID != srv.ID || online.StepSec != step || len(online.Points) != 48 {
+			t.Fatalf("GET %s: %s, %v", path, w.Body, err)
+		}
+	}
+}

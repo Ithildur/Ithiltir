@@ -41,7 +41,7 @@ func (s *Store) FetchOnlinePoints(ctx context.Context, serverID int64, rng Onlin
 
 	query := `
 WITH params AS (
-    SELECT ?::bigint AS server_id,
+    SELECT s.id AS server_id,
            ?::interval AS step,
            ?::interval AS span,
            COALESCE(NULLIF(s.interval_sec, 0), 3) AS interval_sec
@@ -61,9 +61,9 @@ series AS (
 raw AS (
     SELECT time_bucket(step, bucket) AS ts,
            sum(sample_count)::bigint AS sample_count
-    FROM server_online_30m, params
-    WHERE server_id = params.server_id
-      AND bucket >= time_bucket(step, now()) - span
+    FROM server_online_30m AS online
+    JOIN params ON params.server_id = online.server_id
+    WHERE bucket >= time_bucket(step, now()) - span
       AND bucket < time_bucket(step, now())
     GROUP BY ts
 )
@@ -76,7 +76,7 @@ ORDER BY series.ts
 `
 
 	rows := make([]onlineRow, 0)
-	if err := s.db.WithContext(ctx).Raw(query, serverID, formatInterval(step), formatInterval(span), serverID).Scan(&rows).Error; err != nil {
+	if err := s.db.WithContext(ctx).Raw(query, formatInterval(step), formatInterval(span), serverID).Scan(&rows).Error; err != nil {
 		return nil, 0, err
 	}
 	if len(rows) == 0 {
