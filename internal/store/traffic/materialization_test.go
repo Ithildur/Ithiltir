@@ -183,6 +183,57 @@ func TestIntegrationMaterializersBridgeEmptyChunk(t *testing.T) {
 	}
 }
 
+func TestIntegrationTrafficOverlap(t *testing.T) {
+	db := pgtest.NewDB(t)
+	st := New(db)
+	ctx := t.Context()
+	server := model.Server{Name: "overlap", Hostname: "overlap", Secret: "overlap"}
+	if err := db.Create(&server).Error; err != nil {
+		t.Fatal(err)
+	}
+	end := trafficBucketStart(time.Now().UTC().Add(-time.Hour))
+	start := end.Add(-15 * time.Minute)
+	samples := []model.NICMetric{
+		{ServerID: server.ID, Iface: "eth1", CollectedAt: start},
+		{ServerID: server.ID, Iface: "eth1", CollectedAt: start.Add(5 * time.Minute), BytesRecv: 300},
+		{ServerID: server.ID, Iface: "eth1", CollectedAt: end, BytesRecv: 900},
+		{ServerID: server.ID, Iface: "eth0", CollectedAt: start},
+	}
+	if err := db.Create(&samples).Error; err != nil {
+		t.Fatal(err)
+	}
+	ifaces, err := st.ListTrafficIfaces(ctx, server.ID)
+	if err != nil || len(ifaces) != 2 || ifaces[0].Name != "eth1" || ifaces[1].Name != "eth0" {
+		t.Fatalf("interfaces by latest sample: %v, %v", ifaces, err)
+	}
+	if _, err := st.PatchSettingsAt(ctx, SettingsPatch{UsageMode: new(UsageBilling)}, end); err != nil {
+		t.Fatal(err)
+	}
+	materialize := func(target time.Time) []model.Traffic5m {
+		t.Helper()
+		if _, err := st.MaterializeTraffic5m(ctx, target, start); err != nil {
+			t.Fatal(err)
+		}
+		var rows []model.Traffic5m
+		if err := db.Where("server_id = ?", server.ID).Order("bucket").Find(&rows).Error; err != nil || len(rows) != 3 {
+			t.Fatalf("traffic buckets: %v, %v", rows, err)
+		}
+		return rows
+	}
+	before := materialize(end)
+	late := model.NICMetric{ServerID: server.ID, Iface: "eth1", CollectedAt: end.Add(-5 * time.Minute), BytesRecv: 700}
+	if err := db.Create(&late).Error; err != nil {
+		t.Fatal(err)
+	}
+	after := materialize(end.Add(5 * time.Minute))
+	if !after[0].UpdatedAt.Equal(before[0].UpdatedAt) {
+		t.Fatal("unchanged traffic bucket was rewritten")
+	}
+	if before[1].GapCount != 1 || after[1].GapCount != 0 || after[1].InBytes != 400 || after[2].InBytes != 200 {
+		t.Fatalf("late sample did not repair the gap: %v", after)
+	}
+}
+
 func TestIntegrationUsageOverflowDoesNotBlockMaterialization(t *testing.T) {
 	db := pgtest.NewDB(t)
 	st := New(db)

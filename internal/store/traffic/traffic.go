@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -157,16 +157,16 @@ type TrafficSummary struct {
 }
 
 type trafficBucket struct {
-	Bucket             time.Time `gorm:"column:bucket"`
-	InBytes            int64     `gorm:"column:in_bytes"`
-	OutBytes           int64     `gorm:"column:out_bytes"`
-	InRateBytesPerSec  float64   `gorm:"column:in_rate_bytes_per_sec"`
-	OutRateBytesPerSec float64   `gorm:"column:out_rate_bytes_per_sec"`
-	InPeakBytesPerSec  float64   `gorm:"column:in_peak_bytes_per_sec"`
-	OutPeakBytesPerSec float64   `gorm:"column:out_peak_bytes_per_sec"`
-	SampleCount        int       `gorm:"column:sample_count"`
-	GapCount           int       `gorm:"column:gap_count"`
-	ResetCount         int       `gorm:"column:reset_count"`
+	Bucket             time.Time
+	InBytes            int64
+	OutBytes           int64
+	InRateBytesPerSec  float64
+	OutRateBytesPerSec float64
+	InPeakBytesPerSec  float64
+	OutPeakBytesPerSec float64
+	SampleCount        int
+	GapCount           int
+	ResetCount         int
 }
 
 func (s *Store) ListTrafficIfaces(ctx context.Context, serverID int64) ([]TrafficIface, error) {
@@ -175,15 +175,21 @@ func (s *Store) ListTrafficIfaces(ctx context.Context, serverID int64) ([]Traffi
 	}
 	var rows []TrafficIface
 	if err := s.db.WithContext(ctx).Raw(`
-		SELECT iface AS name
+		SELECT interfaces.iface AS name
 		FROM (
-			SELECT DISTINCT ON (iface) iface, collected_at
+			SELECT DISTINCT iface
 			FROM nic_metrics
 			WHERE server_id = ?
-			ORDER BY iface, collected_at DESC
+		) AS interfaces
+		CROSS JOIN LATERAL (
+			SELECT collected_at
+			FROM nic_metrics
+			WHERE server_id = ? AND iface = interfaces.iface
+			ORDER BY collected_at DESC
+			LIMIT 1
 		) AS latest
-		ORDER BY collected_at DESC, iface ASC
-	`, serverID).Scan(&rows).Error; err != nil {
+		ORDER BY latest.collected_at DESC, interfaces.iface ASC
+	`, serverID, serverID).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	return rows, nil
@@ -281,10 +287,7 @@ func (s *Store) TrafficSummary(ctx context.Context, q TrafficQuery) (TrafficSumm
 }
 
 func (s *Store) TrafficMonthly(ctx context.Context, q TrafficMonthlyQuery) ([]TrafficSummary, error) {
-	if q.Months <= 0 {
-		return nil, fmt.Errorf("months must be between 1 and %d", trafficMaxMonthlyMonths)
-	}
-	if q.Months > trafficMaxMonthlyMonths {
+	if q.Months <= 0 || q.Months > trafficMaxMonthlyMonths {
 		return nil, fmt.Errorf("months must be between 1 and %d", trafficMaxMonthlyMonths)
 	}
 
@@ -324,43 +327,31 @@ func (s *Store) TrafficMonthly(ctx context.Context, q TrafficMonthlyQuery) ([]Tr
 	if err != nil {
 		return nil, err
 	}
-	if base.Period == TrafficPeriodPrev {
-		cycle, err = rule.previous(cycle)
-		if err != nil {
-			return nil, err
-		}
-	}
 	out := make([]TrafficSummary, 0, q.Months)
-	for i := 0; i < q.Months; i++ {
-		if base.UsageMode == UsageLite {
-			summary, err := s.trafficUsageSummaryForCycle(ctx, base, cycle)
-			if err != nil && !errors.Is(err, ErrNoTrafficData) {
+	for i := range q.Months {
+		current := i == 0 && base.Period == TrafficPeriodCurrent
+		if !current {
+			cycle, err = rule.previous(cycle)
+			if err != nil {
 				return nil, err
-			}
-			if err == nil {
-				out = append(out, summary)
-			}
-		} else if base.Period == TrafficPeriodCurrent && i == 0 {
-			summary, err := s.trafficSummaryForCycle(ctx, base, cycle)
-			if err != nil && !errors.Is(err, ErrNoTrafficData) {
-				return nil, err
-			}
-			if err == nil {
-				out = append(out, summary)
-			}
-		} else {
-			summary, err := s.trafficMonthlyForCycle(ctx, base, cycle)
-			if err != nil && !errors.Is(err, ErrNoTrafficData) {
-				return nil, err
-			}
-			if err == nil {
-				out = append(out, summary)
 			}
 		}
-		cycle, err = rule.previous(cycle)
+		var summary TrafficSummary
+		switch {
+		case base.UsageMode == UsageLite:
+			summary, err = s.trafficUsageSummaryForCycle(ctx, base, cycle)
+		case current:
+			summary, err = s.trafficSummaryForCycle(ctx, base, cycle)
+		default:
+			summary, err = s.trafficMonthlyForCycle(ctx, base, cycle)
+		}
+		if errors.Is(err, ErrNoTrafficData) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
+		out = append(out, summary)
 	}
 	return out, nil
 }
@@ -451,22 +442,6 @@ func (s *Store) saveTrafficMonthly(ctx context.Context, summary TrafficSummary) 
 	}).Create(&row).Error
 }
 
-type trafficMonthlyCandidate struct {
-	ServerID          int64  `gorm:"column:server_id"`
-	Iface             string `gorm:"column:iface"`
-	CycleMode         string `gorm:"column:traffic_cycle_mode"`
-	BillingStartDay   int    `gorm:"column:traffic_billing_start_day"`
-	BillingAnchorDate string `gorm:"column:traffic_billing_anchor_date"`
-	BillingTimezone   string `gorm:"column:traffic_billing_timezone"`
-}
-
-type trafficMonthlySettingsKey struct {
-	cycleMode         BillingCycleMode
-	billingStartDay   int
-	billingAnchorDate string
-	billingTimezone   string
-}
-
 func (s *Store) RefreshTrafficMonthlySnapshots(ctx context.Context, settings Settings, loc *time.Location, ref time.Time, lookback time.Duration) error {
 	settings, err := NormalizeSettings(settings)
 	if err != nil {
@@ -485,11 +460,11 @@ func (s *Store) RefreshTrafficMonthlySnapshots(ctx context.Context, settings Set
 		lookback = time.Duration(trafficMaxMonthlyMonths) * 31 * 24 * time.Hour
 	}
 
-	cycleSettings, err := s.trafficMonthlyCycleSettings(ctx, settings)
+	groups, err := s.trafficServersByCycle(ctx, settings)
 	if err != nil {
 		return err
 	}
-	for _, cycleSetting := range cycleSettings {
+	for cycleSetting, serverIDs := range groups {
 		cycleLoc, err := SettingsLocation(cycleSetting, loc)
 		if err != nil {
 			return err
@@ -509,17 +484,17 @@ func (s *Store) RefreshTrafficMonthlySnapshots(ctx context.Context, settings Set
 			return err
 		}
 		for _, cycle := range cycles {
-			candidates, err := s.trafficMonthlyCandidates(ctx, settings, cycleSetting, cycle)
+			candidates, err := s.trafficMonthlyCandidates(ctx, serverIDs, cycle)
 			if err != nil {
 				return err
 			}
+			sourceComplete := !cycle.Start.Before(since)
 			for _, candidate := range candidates {
-				sourceComplete := !cycle.Start.Before(since.UTC())
-				sealed, err := s.trafficMonthlySealedExists(ctx, candidate, cycle, sourceComplete)
+				reusable, err := trafficMonthlySnapshotReusable(candidate.Snapshot, sourceComplete)
 				if err != nil {
 					return err
 				}
-				if sealed {
+				if reusable {
 					continue
 				}
 				q, err := normalizeTrafficQuery(TrafficQuery{
@@ -555,82 +530,54 @@ func (s *Store) RefreshTrafficMonthlySnapshots(ctx context.Context, settings Set
 	return nil
 }
 
-func (s *Store) trafficMonthlyCycleSettings(ctx context.Context, global Settings) ([]Settings, error) {
-	var rows []trafficMonthlyCandidate
-	if err := s.db.WithContext(ctx).
-		Model(&model.Server{}).
-		Select("id AS server_id", "traffic_cycle_mode", "traffic_billing_start_day", "traffic_billing_anchor_date", "traffic_billing_timezone").
-		Where("is_deleted = ?", false).
-		Scan(&rows).Error; err != nil {
+func (s *Store) trafficServersByCycle(ctx context.Context, global Settings) (map[Settings][]int64, error) {
+	var rows []struct {
+		ID                  int64
+		ServerCycleSettings `gorm:"embedded"`
+	}
+	if err := s.db.WithContext(ctx).Raw(`
+		SELECT id, traffic_cycle_mode AS mode, traffic_billing_start_day AS billing_start_day,
+		       traffic_billing_anchor_date AS billing_anchor_date, traffic_billing_timezone AS billing_timezone
+		FROM servers WHERE NOT is_deleted
+	`).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
-	seen := make(map[trafficMonthlySettingsKey]struct{}, len(rows)+1)
-	out := make([]Settings, 0, len(rows)+1)
+	groups := make(map[Settings][]int64)
 	for _, row := range rows {
-		settings, err := SettingsWithServerCycle(global, row.serverCycleSettings())
+		settings, err := SettingsWithServerCycle(global, row.ServerCycleSettings)
 		if err != nil {
-			return nil, fmt.Errorf("server %d traffic cycle settings: %w", row.ServerID, err)
+			return nil, fmt.Errorf("server %d traffic cycle settings: %w", row.ID, err)
 		}
-		key := trafficMonthlySettingsKeyFrom(settings)
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
-		out = append(out, settings)
+		groups[settings] = append(groups[settings], row.ID)
 	}
-	if len(out) == 0 {
-		out = append(out, global)
-	}
-	return out, nil
+	return groups, nil
 }
 
-func (s *Store) trafficMonthlyCandidates(ctx context.Context, global, target Settings, cycle TrafficCycle) ([]trafficMonthlyCandidate, error) {
+type trafficMonthlyCandidate struct {
+	ServerID int64
+	Iface    string
+	Snapshot *model.TrafficMonthly `gorm:"embedded;embeddedPrefix:snapshot_"`
+}
+
+func (s *Store) trafficMonthlyCandidates(ctx context.Context, serverIDs []int64, cycle TrafficCycle) ([]trafficMonthlyCandidate, error) {
 	var rows []trafficMonthlyCandidate
-	if err := s.db.WithContext(ctx).
-		Table("traffic_5m AS t").
-		Select(`DISTINCT
-			t.server_id,
-			t.iface,
-			s.traffic_cycle_mode,
-			s.traffic_billing_start_day,
-			s.traffic_billing_anchor_date,
-			s.traffic_billing_timezone`).
-		Joins("JOIN servers AS s ON s.id = t.server_id AND s.is_deleted = FALSE").
-		Where("t.bucket >= ? AND t.bucket < ?", cycle.Start, cycle.End).
-		Order("t.server_id ASC, t.iface ASC").
-		Scan(&rows).Error; err != nil {
-		return nil, err
-	}
-	targetKey := trafficMonthlySettingsKeyFrom(target)
-	out := make([]trafficMonthlyCandidate, 0, len(rows))
-	for _, row := range rows {
-		effective, err := SettingsWithServerCycle(global, row.serverCycleSettings())
-		if err != nil {
-			return nil, fmt.Errorf("server %d traffic cycle settings: %w", row.ServerID, err)
-		}
-		if trafficMonthlySettingsKeyFrom(effective) == targetKey {
-			out = append(out, row)
-		}
-	}
-	return out, nil
-}
-
-func (c trafficMonthlyCandidate) serverCycleSettings() ServerCycleSettings {
-	return ServerCycleSettings{
-		Mode:              ServerCycleMode(c.CycleMode),
-		BillingStartDay:   c.BillingStartDay,
-		BillingAnchorDate: c.BillingAnchorDate,
-		BillingTimezone:   c.BillingTimezone,
-	}
-}
-
-func trafficMonthlySettingsKeyFrom(settings Settings) trafficMonthlySettingsKey {
-	return trafficMonthlySettingsKey{
-		cycleMode:         settings.CycleMode,
-		billingStartDay:   settings.BillingStartDay,
-		billingAnchorDate: strings.TrimSpace(settings.BillingAnchorDate),
-		billingTimezone:   strings.TrimSpace(settings.BillingTimezone),
-	}
+	err := s.db.WithContext(ctx).Raw(`
+		SELECT t.server_id, t.iface,
+		       m.status AS snapshot_status, m.sample_count AS snapshot_sample_count,
+		       m.expected_sample_count AS snapshot_expected_sample_count,
+		       m.gap_count AS snapshot_gap_count, m.reset_count AS snapshot_reset_count
+		FROM (
+			SELECT DISTINCT server_id, iface
+			FROM traffic_5m
+			WHERE server_id IN ? AND bucket >= ? AND bucket < ?
+		) AS t
+		LEFT JOIN traffic_monthly AS m
+		  ON m.server_id = t.server_id AND m.iface = t.iface
+		 AND m.cycle_mode = ? AND m.billing_start_day = ?
+		 AND m.cycle_start = ? AND m.cycle_end = ?
+		ORDER BY t.server_id, t.iface
+	`, serverIDs, cycle.Start, cycle.End, cycle.Mode, cycle.BillingStartDay, cycle.Start, cycle.End).Scan(&rows).Error
+	return rows, err
 }
 
 func trafficMonthlySaveable(summary TrafficSummary, sourceComplete bool) TrafficSummary {
@@ -644,26 +591,10 @@ func trafficMonthlySaveable(summary TrafficSummary, sourceComplete bool) Traffic
 	return summary
 }
 
-func (s *Store) trafficMonthlySealedExists(ctx context.Context, candidate trafficMonthlyCandidate, cycle TrafficCycle, sourceComplete bool) (bool, error) {
-	var row model.TrafficMonthly
-	err := s.db.WithContext(ctx).
-		Select("status", "sample_count", "expected_sample_count", "gap_count", "reset_count").
-		Where("server_id = ?", candidate.ServerID).
-		Where("iface = ?", candidate.Iface).
-		Where("cycle_mode = ?", string(cycle.Mode)).
-		Where("billing_start_day = ?", cycle.BillingStartDay).
-		Where("cycle_start = ? AND cycle_end = ?", cycle.Start, cycle.End).
-		First(&row).Error
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return false, nil
-		}
-		return false, err
+func trafficMonthlySnapshotReusable(row *model.TrafficMonthly, sourceComplete bool) (bool, error) {
+	if row == nil {
+		return false, nil
 	}
-	return trafficMonthlySnapshotReusable(row, sourceComplete)
-}
-
-func trafficMonthlySnapshotReusable(row model.TrafficMonthly, sourceComplete bool) (bool, error) {
 	status, err := parseTrafficMonthlyStatus(row.Status)
 	if err != nil {
 		return false, err
@@ -742,7 +673,7 @@ func (s *Store) trafficMonthlySnapshot(ctx context.Context, q TrafficQuery, cycl
 func (s *Store) trafficSummaryForCycle(ctx context.Context, q TrafficQuery, cycle TrafficCycle) (TrafficSummary, error) {
 	statEnd, cycleComplete := trafficStatEnd(cycle, q.Ref)
 	status := trafficSnapshotStatus(cycle, q.Ref)
-	effectiveStart, effectiveEnd, err := s.trafficEffectiveWindow(ctx, q.ServerID, q.Iface, cycle.Start, statEnd)
+	effectiveStart, err := s.trafficEffectiveStart(ctx, q.ServerID, q.Iface, cycle.Start, statEnd)
 	if err != nil {
 		return TrafficSummary{}, err
 	}
@@ -756,11 +687,11 @@ func (s *Store) trafficSummaryForCycle(ctx context.Context, q TrafficQuery, cycl
 			Iface:     normalizeTrafficIface(q.Iface),
 			UsageMode: q.UsageMode,
 			Cycle:     cycle,
-			Stat:      emptyTrafficStatWithP95(effectiveStart, effectiveEnd, cycleComplete, status, q.UsageMode, q.P95Enabled),
+			Stat:      emptyTrafficStatWithP95(effectiveStart, statEnd, cycleComplete, status, q.UsageMode, q.P95Enabled),
 		}, ErrNoTrafficData
 	}
 
-	stat, err := buildTrafficStat(rows, effectiveStart, effectiveEnd, cycleComplete, status, q.DirectionMode, q.UsageMode, q.P95Enabled)
+	stat, err := buildTrafficStat(rows, effectiveStart, statEnd, cycleComplete, status, q.DirectionMode, q.UsageMode, q.P95Enabled)
 	if err != nil {
 		return TrafficSummary{}, err
 	}
@@ -774,67 +705,31 @@ func (s *Store) trafficSummaryForCycle(ctx context.Context, q TrafficQuery, cycl
 	return summary, nil
 }
 
-func (s *Store) trafficEffectiveWindow(ctx context.Context, serverID int64, iface string, start, end time.Time) (time.Time, time.Time, error) {
+func (s *Store) trafficEffectiveStart(ctx context.Context, serverID int64, iface string, start, end time.Time) (time.Time, error) {
 	if !end.After(start) {
-		return start, end, nil
+		return start, nil
 	}
 	var row struct {
-		CreatedAt time.Time `gorm:"column:created_at"`
+		CreatedAt   time.Time
+		FirstSample *time.Time
 	}
-	err := s.db.WithContext(ctx).
-		Model(&model.Server{}).
-		Select("created_at").
-		Where("id = ?", serverID).
-		Take(&row).Error
+	err := s.db.WithContext(ctx).Table("servers").
+		Select(`created_at, (
+			SELECT collected_at FROM nic_metrics
+			WHERE server_id = ? AND iface = ? AND collected_at < ?
+			ORDER BY collected_at LIMIT 1
+		) AS first_sample`, serverID, normalizeTrafficIface(iface), end).
+		Where("id = ?", serverID).Take(&row).Error
 	if err != nil {
-		return time.Time{}, time.Time{}, err
+		return time.Time{}, err
 	}
-	effectiveStart := start
-	if row.CreatedAt.After(effectiveStart) && row.CreatedAt.Before(end) {
-		effectiveStart = trafficBucketStart(row.CreatedAt)
-		if effectiveStart.Before(start) {
-			effectiveStart = start
-		}
+	if row.CreatedAt.Before(end) {
+		start = maxTime(start, trafficBucketStart(row.CreatedAt))
 	}
-	firstMetric, ok, err := s.firstTrafficMetricTime(ctx, serverID, iface, end)
-	if err != nil {
-		return time.Time{}, time.Time{}, err
+	if row.FirstSample != nil {
+		start = maxTime(start, trafficBucketStart(*row.FirstSample))
 	}
-	if ok && firstMetric.After(effectiveStart) && firstMetric.Before(end) {
-		effectiveStart = trafficBucketStart(firstMetric)
-		if effectiveStart.Before(start) {
-			effectiveStart = start
-		}
-	}
-	if !end.After(effectiveStart) {
-		return effectiveStart, effectiveStart, nil
-	}
-	return effectiveStart, end, nil
-}
-
-func (s *Store) firstTrafficMetricTime(ctx context.Context, serverID int64, iface string, before time.Time) (time.Time, bool, error) {
-	iface = normalizeTrafficIface(iface)
-	var row struct {
-		CollectedAt time.Time `gorm:"column:collected_at"`
-	}
-	err := s.db.WithContext(ctx).
-		Table("nic_metrics").
-		Select("collected_at").
-		Where("server_id = ? AND iface = ? AND collected_at < ?", serverID, iface, before).
-		Order("collected_at ASC").
-		Limit(1).
-		Take(&row).
-		Error
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return time.Time{}, false, nil
-		}
-		return time.Time{}, false, err
-	}
-	if row.CollectedAt.IsZero() {
-		return time.Time{}, false, nil
-	}
-	return row.CollectedAt.UTC(), true, nil
+	return start, nil
 }
 
 func emptyTrafficStatWithP95(start, end time.Time, cycleComplete bool, status TrafficSnapshotStatus, usage UsageMode, p95Enabled bool) TrafficStat {
@@ -845,24 +740,28 @@ func emptyTrafficStatWithP95(start, end time.Time, cycleComplete bool, status Tr
 }
 
 func (s *Store) fetchTrafficBuckets(ctx context.Context, q TrafficQuery, cycle TrafficCycle, statEnd time.Time) ([]trafficBucket, error) {
-	var rows []trafficBucket
-	err := s.db.WithContext(ctx).
-		Table("traffic_5m").
-		Select(`bucket,
-			in_bytes,
-			out_bytes,
-			in_rate_bytes_per_sec,
-			out_rate_bytes_per_sec,
-			in_peak_bytes_per_sec,
-			out_peak_bytes_per_sec,
-			sample_count,
-			gap_count,
-			reset_count`).
-		Where("server_id = ? AND iface = ?", q.ServerID, q.Iface).
-		Where("bucket >= ? AND bucket < ?", cycle.Start, statEnd).
-		Order("bucket ASC").
-		Find(&rows).Error
-	return rows, err
+	rows, err := s.db.WithContext(ctx).Raw(`
+		SELECT bucket, in_bytes, out_bytes, in_rate_bytes_per_sec, out_rate_bytes_per_sec,
+		       in_peak_bytes_per_sec, out_peak_bytes_per_sec, sample_count, gap_count, reset_count
+		FROM traffic_5m
+		WHERE server_id = ? AND iface = ? AND bucket >= ? AND bucket < ?
+		ORDER BY bucket
+	`, q.ServerID, q.Iface, cycle.Start, statEnd).Rows()
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	buckets := make([]trafficBucket, 0, expectedTrafficSamples(cycle.Start, statEnd))
+	var b trafficBucket
+	for rows.Next() {
+		if err := rows.Scan(&b.Bucket, &b.InBytes, &b.OutBytes, &b.InRateBytesPerSec, &b.OutRateBytesPerSec,
+			&b.InPeakBytesPerSec, &b.OutPeakBytesPerSec, &b.SampleCount, &b.GapCount, &b.ResetCount); err != nil {
+			return nil, err
+		}
+		buckets = append(buckets, b)
+	}
+	return buckets, rows.Err()
 }
 
 func normalizeTrafficQuery(q TrafficQuery) (TrafficQuery, error) {
@@ -1088,18 +987,9 @@ func applyP95Status(stat *TrafficStat, usage UsageMode, p95Available bool) {
 }
 
 func p95DiscardTop(values []float64) float64 {
-	if len(values) == 0 {
-		return 0
-	}
-	sorted := append([]float64(nil), values...)
-	sort.Slice(sorted, func(i, j int) bool {
-		return sorted[i] > sorted[j]
-	})
-	drop := int(math.Floor(float64(len(sorted)) * 0.05))
-	if drop >= len(sorted) {
-		drop = len(sorted) - 1
-	}
-	return sorted[drop]
+	slices.Sort(values)
+	drop := len(values) / 20
+	return values[len(values)-1-drop]
 }
 
 func expectedTrafficSamples(start, end time.Time) int {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 	"time"
 
 	"dash/internal/model"
@@ -172,25 +173,24 @@ func upsertTraffic5mRows(tx *gorm.DB, items []model.Traffic5m) error {
 	if len(items) == 0 {
 		return nil
 	}
+	// Revisit overlapping buckets for late samples. The updated_at trigger
+	// should only run when a fact actually changed.
+	facts := []string{
+		"in_bytes", "out_bytes", "covered_seconds",
+		"in_rate_bytes_per_sec", "out_rate_bytes_per_sec",
+		"in_peak_bytes_per_sec", "out_peak_bytes_per_sec",
+		"sample_count", "gap_count", "reset_count",
+	}
+	changed := "(traffic_5m." + strings.Join(facts, ", traffic_5m.") + ") IS DISTINCT FROM " +
+		"(excluded." + strings.Join(facts, ", excluded.") + ")"
 	return tx.Clauses(clause.OnConflict{
 		Columns: []clause.Column{
 			{Name: "server_id"},
 			{Name: "iface"},
 			{Name: "bucket"},
 		},
-		DoUpdates: clause.AssignmentColumns([]string{
-			"in_bytes",
-			"out_bytes",
-			"covered_seconds",
-			"in_rate_bytes_per_sec",
-			"out_rate_bytes_per_sec",
-			"in_peak_bytes_per_sec",
-			"out_peak_bytes_per_sec",
-			"sample_count",
-			"gap_count",
-			"reset_count",
-			"updated_at",
-		}),
+		DoUpdates: clause.AssignmentColumns(facts),
+		Where:     clause.Where{Exprs: []clause.Expression{gorm.Expr(changed)}},
 	}).CreateInBatches(items, 500).Error
 }
 

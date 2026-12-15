@@ -424,7 +424,6 @@ func TestTrafficDailyKeepsCurrentDayIncomplete(t *testing.T) {
 		},
 		time.Date(2026, time.April, 1, 0, 0, 0, 0, time.UTC),
 		statEnd,
-		statEnd,
 		false,
 		TrafficSnapshotProvisional,
 	)
@@ -434,6 +433,9 @@ func TestTrafficDailyKeepsCurrentDayIncomplete(t *testing.T) {
 
 	if len(items) != 2 {
 		t.Fatalf("daily items = %d, want 2", len(items))
+	}
+	if items[0].Stat.InBytes != 300 || items[1].Stat.InBytes != 30 {
+		t.Fatalf("daily inbound bytes = %d, %d", items[0].Stat.InBytes, items[1].Stat.InBytes)
 	}
 	if !items[0].Stat.CycleComplete {
 		t.Fatal("closed day complete = false, want true")
@@ -498,7 +500,7 @@ func TestTrafficMonthlyPartialSnapshotStaysRecoverable(t *testing.T) {
 }
 
 func TestTrafficMonthlySealedPartialReusableOnlyAfterSourceExpires(t *testing.T) {
-	row := model.TrafficMonthly{
+	row := &model.TrafficMonthly{
 		Status:              string(TrafficSnapshotStale),
 		SampleCount:         1,
 		ExpectedSampleCount: 2,
@@ -521,7 +523,7 @@ func TestTrafficMonthlySealedPartialReusableOnlyAfterSourceExpires(t *testing.T)
 }
 
 func TestTrafficMonthlySnapshotRejectsUnknownStatus(t *testing.T) {
-	row := model.TrafficMonthly{
+	row := &model.TrafficMonthly{
 		Status:              "unknown",
 		SampleCount:         2,
 		ExpectedSampleCount: 2,
@@ -941,6 +943,28 @@ func TestIntegrationBucketMaxP95MonthlySnapshot(t *testing.T) {
 	summary.Stat.MaxBucketP95BytesPerSec = nil
 	if err := store.saveTrafficMonthly(ctx, summary); err != nil {
 		t.Fatalf("save legacy snapshot: %v", err)
+	}
+
+	// The same refresh must keep the sealed eth0 snapshot and create the missing eth1 snapshot.
+	if err := db.Create(&[]model.Traffic5m{
+		{ServerID: server.ID, Iface: "eth0", Bucket: start, SampleCount: 1, InBytes: 10},
+		{ServerID: server.ID, Iface: "eth1", Bucket: start, SampleCount: 1, InBytes: 20},
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	settings := Settings{
+		GuestAccessMode: GuestAccessDisabled, UsageMode: UsageBilling, DirectionMode: DirectionMax,
+		CycleMode: CycleCalendarMonth, BillingStartDay: 1,
+	}
+	if err := store.RefreshTrafficMonthlySnapshots(ctx, settings, time.UTC, ref, ref.Sub(cycle.Start)); err != nil {
+		t.Fatal(err)
+	}
+	var snapshot model.TrafficMonthly
+	if err := db.Where("server_id = ? AND iface = ?", server.ID, "eth1").Take(&snapshot).Error; err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.InBytes != 20 || !snapshot.CycleStart.Equal(cycle.Start) {
+		t.Fatalf("unexpected eth1 snapshot: %+v", snapshot)
 	}
 	legacy := read()
 	if legacy.SelectedP95BytesPerSec != nil || legacy.InP95BytesPerSec != 10 || legacy.OutP95BytesPerSec != 10 {

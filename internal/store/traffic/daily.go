@@ -54,7 +54,7 @@ func (s *Store) TrafficDaily(ctx context.Context, q TrafficQuery) ([]TrafficDail
 	}
 	statEnd, cycleComplete := trafficStatEnd(cycle, q.Ref)
 	status := trafficSnapshotStatus(cycle, q.Ref)
-	effectiveStart, effectiveEnd, err := s.trafficEffectiveWindow(ctx, q.ServerID, q.Iface, cycle.Start, statEnd)
+	effectiveStart, err := s.trafficEffectiveStart(ctx, q.ServerID, q.Iface, cycle.Start, statEnd)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +67,7 @@ func (s *Store) TrafficDaily(ctx context.Context, q TrafficQuery) ([]TrafficDail
 	}
 
 	q.Location = cycle.location
-	items, err := buildTrafficDaily(q, rows, effectiveStart, effectiveEnd, statEnd, cycleComplete, status)
+	items, err := buildTrafficDaily(q, rows, effectiveStart, statEnd, cycleComplete, status)
 	if err != nil {
 		return nil, err
 	}
@@ -77,35 +77,37 @@ func (s *Store) TrafficDaily(ctx context.Context, q TrafficQuery) ([]TrafficDail
 	return items, nil
 }
 
-func buildTrafficDaily(q TrafficQuery, rows []trafficBucket, effectiveStart, effectiveEnd, statEnd time.Time, cycleComplete bool, status TrafficSnapshotStatus) ([]TrafficDaily, error) {
-	if !effectiveEnd.After(effectiveStart) {
+func buildTrafficDaily(q TrafficQuery, rows []trafficBucket, effectiveStart, statEnd time.Time, cycleComplete bool, status TrafficSnapshotStatus) ([]TrafficDaily, error) {
+	if !statEnd.After(effectiveStart) {
 		return nil, nil
 	}
 
 	loc := q.Location
-	rowsByDay := make(map[time.Time][]trafficBucket)
-	for _, row := range rows {
-		day := trafficDayStart(row.Bucket, loc)
-		rowsByDay[day] = append(rowsByDay[day], row)
-	}
-
 	start := trafficDayStart(effectiveStart, loc)
-	end := effectiveEnd.In(loc)
+	end := statEnd.In(loc)
 	out := make([]TrafficDaily, 0, 32)
 	for cursor := start; cursor.Before(end); cursor = cursor.AddDate(0, 0, 1) {
 		dayEnd := cursor.AddDate(0, 0, 1).UTC()
 		windowStart := maxTime(cursor.UTC(), effectiveStart)
-		windowEnd := minTime(dayEnd, effectiveEnd)
+		windowEnd := minTime(dayEnd, statEnd)
 		if !windowEnd.After(windowStart) {
 			continue
 		}
 
-		dayRows := trafficRowsInWindow(rowsByDay[cursor], windowStart, windowEnd)
+		// fetchTrafficBuckets returns chronological buckets. Each belongs to at most one day.
+		for len(rows) > 0 && rows[0].Bucket.Before(windowStart) {
+			rows = rows[1:]
+		}
+		n := 0
+		for n < len(rows) && rows[n].Bucket.Before(windowEnd) {
+			n++
+		}
 		dayComplete := cycleComplete || !dayEnd.After(statEnd)
-		stat, err := buildTrafficStat(dayRows, windowStart, windowEnd, dayComplete, status, q.DirectionMode, q.UsageMode, q.P95Enabled)
+		stat, err := buildTrafficStat(rows[:n], windowStart, windowEnd, dayComplete, status, q.DirectionMode, q.UsageMode, q.P95Enabled)
 		if err != nil {
 			return nil, err
 		}
+		rows = rows[n:]
 		out = append(out, TrafficDaily{
 			ServerID:  q.ServerID,
 			Iface:     normalizeTrafficIface(q.Iface),
@@ -121,18 +123,4 @@ func buildTrafficDaily(q TrafficQuery, rows []trafficBucket, effectiveStart, eff
 func trafficDayStart(t time.Time, loc *time.Location) time.Time {
 	local := t.In(loc)
 	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
-}
-
-func trafficRowsInWindow(rows []trafficBucket, start, end time.Time) []trafficBucket {
-	if len(rows) == 0 {
-		return nil
-	}
-	out := make([]trafficBucket, 0, len(rows))
-	for _, row := range rows {
-		if row.Bucket.Before(start) || !row.Bucket.Before(end) {
-			continue
-		}
-		out = append(out, row)
-	}
-	return out
 }
