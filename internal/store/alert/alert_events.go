@@ -161,8 +161,7 @@ func (s *Store) ListEvents(ctx context.Context, q AlertEventQuery) ([]AlertEvent
 	}
 	if q.Cursor != nil {
 		db = db.Where(
-			"(alert_events.last_trigger_at < ? OR (alert_events.last_trigger_at = ? AND alert_events.id < ?))",
-			q.Cursor.LastTriggerAt,
+			"(alert_events.last_trigger_at, alert_events.id) < (?, ?)",
 			q.Cursor.LastTriggerAt,
 			q.Cursor.ID,
 		)
