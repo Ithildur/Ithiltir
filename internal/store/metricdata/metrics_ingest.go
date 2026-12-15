@@ -265,42 +265,26 @@ func saveCurrentMetrics(tx *gorm.DB, serverID int64, metric model.ServerMetric, 
 	return true, nil
 }
 
+func replaceDevices[T any](tx *gorm.DB, serverID int64, key string, names []string, rows []T) error {
+	stale := tx.Where("server_id = ?", serverID)
+	if len(rows) == 0 {
+		return stale.Delete(new(T)).Error
+	}
+	if err := stale.Where("? NOT IN ?", clause.Column{Name: key}, names).Delete(new(T)).Error; err != nil {
+		return err
+	}
+	// These rows describe the current report, including its creation time.
+	return tx.Clauses(clause.OnConflict{
+		UpdateAll: true,
+		DoUpdates: clause.AssignmentColumns([]string{"created_at"}),
+	}).Create(&rows).Error
+}
+
 func replaceCurrentDiskIO(tx *gorm.DB, serverID int64, rows []model.DiskMetric) error {
-	if err := tx.Where("server_id = ?", serverID).Delete(&model.ServerCurrentDiskMetric{}).Error; err != nil {
-		return err
-	}
-	current := currentDiskIORows(rows)
-	if len(current) == 0 {
-		return nil
-	}
-	return tx.Create(&current).Error
-}
-
-func replaceCurrentDiskUsage(tx *gorm.DB, serverID int64, rows []model.DiskUsageMetric) error {
-	if err := tx.Where("server_id = ?", serverID).Delete(&model.ServerCurrentDiskUsageMetric{}).Error; err != nil {
-		return err
-	}
-	current := currentDiskUsageRows(rows)
-	if len(current) == 0 {
-		return nil
-	}
-	return tx.Create(&current).Error
-}
-
-func replaceCurrentNICs(tx *gorm.DB, serverID int64, rows []model.NICMetric) error {
-	if err := tx.Where("server_id = ?", serverID).Delete(&model.ServerCurrentNICMetric{}).Error; err != nil {
-		return err
-	}
-	current := currentNICRows(rows)
-	if len(current) == 0 {
-		return nil
-	}
-	return tx.Create(&current).Error
-}
-
-func currentDiskIORows(rows []model.DiskMetric) []model.ServerCurrentDiskMetric {
+	names := make([]string, 0, len(rows))
 	current := make([]model.ServerCurrentDiskMetric, 0, len(rows))
 	for _, row := range rows {
+		names = append(names, row.Name)
 		current = append(current, model.ServerCurrentDiskMetric{
 			ServerID:             row.ServerID,
 			Name:                 row.Name,
@@ -322,12 +306,14 @@ func currentDiskIORows(rows []model.DiskMetric) []model.ServerCurrentDiskMetric 
 			ServiceMs:            row.ServiceMs,
 		})
 	}
-	return current
+	return replaceDevices(tx, serverID, "name", names, current)
 }
 
-func currentDiskUsageRows(rows []model.DiskUsageMetric) []model.ServerCurrentDiskUsageMetric {
+func replaceCurrentDiskUsage(tx *gorm.DB, serverID int64, rows []model.DiskUsageMetric) error {
+	names := make([]string, 0, len(rows))
 	current := make([]model.ServerCurrentDiskUsageMetric, 0, len(rows))
 	for _, row := range rows {
+		names = append(names, row.Name)
 		current = append(current, model.ServerCurrentDiskUsageMetric{
 			ServerID:    row.ServerID,
 			Name:        row.Name,
@@ -346,12 +332,14 @@ func currentDiskUsageRows(rows []model.DiskUsageMetric) []model.ServerCurrentDis
 			Level:       row.Level,
 		})
 	}
-	return current
+	return replaceDevices(tx, serverID, "name", names, current)
 }
 
-func currentNICRows(rows []model.NICMetric) []model.ServerCurrentNICMetric {
+func replaceCurrentNICs(tx *gorm.DB, serverID int64, rows []model.NICMetric) error {
+	ifaces := make([]string, 0, len(rows))
 	current := make([]model.ServerCurrentNICMetric, 0, len(rows))
 	for _, row := range rows {
+		ifaces = append(ifaces, row.Iface)
 		current = append(current, model.ServerCurrentNICMetric{
 			ServerID:              row.ServerID,
 			Iface:                 row.Iface,
@@ -371,7 +359,7 @@ func currentNICRows(rows []model.NICMetric) []model.ServerCurrentNICMetric {
 			Extra:                 row.Extra,
 		})
 	}
-	return current
+	return replaceDevices(tx, serverID, "iface", ifaces, current)
 }
 
 func mountpointFSType(item metrics.DiskLogicalMetrics) string {

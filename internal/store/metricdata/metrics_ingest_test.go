@@ -146,6 +146,36 @@ func TestIntegrationSaveMetricsCurrentProjection(t *testing.T) {
 	if physicalCount != 1 {
 		t.Fatalf("disk physical rows = %d, want 1", physicalCount)
 	}
+
+	next := newerAt.Add(time.Minute)
+	updated, err = st.SaveMetrics(ctx, MetricsSample{
+		ServerID: srv.ID,
+		Metric:   testServerMetric(srv.ID, next, 0.5),
+		DiskIO:   []metrics.DiskBaseIOMetrics{{Name: diskName}},
+		Network:  []metrics.NetIOMetrics{{Name: "eth0"}, {Name: "eth1", BytesRecv: 200}},
+	})
+	if err != nil || !updated {
+		t.Fatalf("replace devices: updated=%v err=%v", updated, err)
+	}
+	if err := st.db.First(&currentDisk, "server_id = ?", srv.ID).Error; err != nil || currentDisk.ReadBytes != 0 || currentDisk.Path != "" || !currentDisk.CollectedAt.Equal(next) {
+		t.Fatalf("retained disk: %+v, %v", currentDisk, err)
+	}
+	var remaining int64
+	if err := st.db.Model(&model.ServerCurrentDiskUsageMetric{}).Where("server_id = ?", srv.ID).Count(&remaining).Error; err != nil || remaining != 0 {
+		t.Fatalf("empty disk usage snapshot retained %d rows: %v", remaining, err)
+	}
+	updated, err = st.SaveMetrics(ctx, MetricsSample{
+		ServerID: srv.ID,
+		Metric:   testServerMetric(srv.ID, next.Add(time.Minute), 0.4),
+		Network:  []metrics.NetIOMetrics{{Name: "eth1", BytesRecv: 300}},
+	})
+	if err != nil || !updated {
+		t.Fatalf("remove interface: updated=%v err=%v", updated, err)
+	}
+	var nics []model.ServerCurrentNICMetric
+	if err := st.db.Where("server_id = ?", srv.ID).Find(&nics).Error; err != nil || len(nics) != 1 || nics[0].Iface != "eth1" || nics[0].BytesRecv != 300 {
+		t.Fatalf("current interfaces: %+v, %v", nics, err)
+	}
 }
 
 func createMetricTestServer(t *testing.T, st *Store, name string) model.Server {
