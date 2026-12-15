@@ -76,11 +76,8 @@ SELECT add_compression_policy('disk_metrics', INTERVAL '1 day');
 SELECT add_compression_policy('disk_usage_metrics', INTERVAL '1 day');
 SELECT add_compression_policy('disk_physical_metrics', INTERVAL '1 day');
 
+-- Leave raw retention disabled until dash migrate applies the configured window.
 SELECT remove_retention_policy('server_metrics', if_exists => TRUE);
 SELECT remove_retention_policy('disk_metrics', if_exists => TRUE);
 SELECT remove_retention_policy('disk_usage_metrics', if_exists => TRUE);
 SELECT remove_retention_policy('disk_physical_metrics', if_exists => TRUE);
-SELECT add_retention_policy('server_metrics', INTERVAL '8 days');
-SELECT add_retention_policy('disk_metrics', INTERVAL '8 days');
-SELECT add_retention_policy('disk_usage_metrics', INTERVAL '8 days');
-SELECT add_retention_policy('disk_physical_metrics', INTERVAL '8 days');

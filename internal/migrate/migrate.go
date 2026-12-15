@@ -8,14 +8,12 @@ import (
 	kitmigration "github.com/Ithildur/EiluneKit/postgres/migration"
 )
 
-const advisoryLockID int64 = 749153421
-
 // New returns this application's Kit migration configuration.
 func New(db *sql.DB, notifyKeyPath string) kitmigration.Config {
 	return kitmigration.Config{
 		DB:           db,
 		Migrations:   migrations.Files(),
-		LockID:       advisoryLockID,
+		LockID:       migrations.LockID,
 		GoMigrations: migrations.Go(notifyKeyPath),
 	}
 }

@@ -551,7 +551,7 @@ for t in "${target_list[@]}"; do
   build_root="$out_root/$os/$arch"
   pkg_root="$build_root/Ithiltir-dash"
   rm -rf "$pkg_root"
-  mkdir -p "$pkg_root/bin" "$pkg_root/configs" "$pkg_root/logs"
+  mkdir -p "$pkg_root/bin" "$pkg_root/configs" "$pkg_root/logs" "$pkg_root/tools"
 
   exe_name="dash"
   if [[ "$os" == "windows" ]]; then
@@ -565,6 +565,10 @@ for t in "${target_list[@]}"; do
   fi
 
   cp "$source_bin" "$pkg_root/bin/$exe_name"
+  (
+    cd "$repo_root"
+    env GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "$pkg_root/tools/" ./cmd/migrate-legacy
+  )
   {
     printf 'format_version=1\ndash_version=%s\nnode_version=%s\ntarget_os=%s\ntarget_arch=%s\n' \
       "$VERSION" "$NODE_RELEASE_VERSION" "$os" "$arch"

@@ -6,8 +6,10 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"strings"
 	"testing"
 
+	"dash/db/legacy"
 	"dash/internal/migrate"
 	"dash/internal/model"
 	"dash/internal/notify"
@@ -28,9 +30,7 @@ func TestIntegrationNotifyConfigMigrationRemovesPlaintextAndDoesNotReplaceLostKe
 		t.Fatalf("create legacy notification channel: %v", err)
 	}
 
-	if _, err := kitmigration.Run(ctx, migrationConfig(t, db, keyPath)); err != nil {
-		t.Fatalf("run notification config encryption migration: %v", err)
-	}
+	upgradeLegacy(t, db, keyPath)
 	configCipher, err := notify.LoadConfigCipher(keyPath)
 	if err != nil {
 		t.Fatalf("LoadConfigCipher() error = %v", err)
@@ -89,7 +89,7 @@ func TestIntegrationNotifyConfigMigrationRemovesPlaintextAndDoesNotReplaceLostKe
 }
 
 func TestIntegrationNotifyConfigMigrationRecordsVersionAfterSealing(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	db, keyPath := pgtest.NewDBAt(t, 10)
 	if err := db.Exec(`
 		INSERT INTO notify_channels (name, type, config, enabled, is_deleted)
@@ -100,10 +100,14 @@ func TestIntegrationNotifyConfigMigrationRecordsVersionAfterSealing(t *testing.T
 	if err := os.Remove(keyPath); err != nil {
 		t.Fatalf("remove test notification config key: %v", err)
 	}
+	cfg := migrationConfig(t, db, keyPath)
+	if _, err := kitmigration.Run(ctx, cfg); err == nil || !strings.Contains(err.Error(), "tools/migrate-legacy") {
+		t.Fatalf("dash migrate on schema 0010 should direct the operator to the legacy tool, got %v", err)
+	}
 	if err := os.Mkdir(keyPath, 0o700); err != nil {
 		t.Fatalf("replace notification config key with directory: %v", err)
 	}
-	if _, err := kitmigration.Run(ctx, migrationConfig(t, db, keyPath)); err == nil {
+	if err := legacy.Run(ctx, cfg.DB, keyPath); err == nil {
 		t.Fatal("Run() error = nil with invalid notification config key")
 	}
 	var version int64
@@ -146,9 +150,7 @@ func TestIntegrationNotifyConfigMigrationRecordsVersionAfterSealing(t *testing.T
 	if err := os.Remove(keyPath); err != nil {
 		t.Fatalf("remove invalid notification config key: %v", err)
 	}
-	if _, err := kitmigration.Run(ctx, migrationConfig(t, db, keyPath)); err != nil {
-		t.Fatalf("retry notification config migration: %v", err)
-	}
+	upgradeLegacy(t, db, keyPath)
 	if err := kitmigration.RequireCurrent(ctx, migrationConfig(t, db, "")); err != nil {
 		t.Fatalf("schema is not current after retry: %v", err)
 	}

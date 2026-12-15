@@ -4,6 +4,35 @@
 
 按版本从新到旧列出升级时需要调整的客户端、配置和部署脚本。
 
+## 旧库升级到 0013
+
+在原数据库执行 `SELECT max(version_id) FROM goose_db_version WHERE is_applied;` 确认版本。空库直接新装。版本在 `0013` 及以上的数据库走常规更新流程。旧库工具仅接受 `0001`～`0012`。
+
+停止 Dash，备份 PostgreSQL，并单独备份已有的 `configs/notify-config.key`。将新版安装包解压到独立目录，进入其中的 `Ithiltir-dash/`。以下命令使用默认安装路径。**所有命令都要设置 `DASH_HOME` 指向原安装目录**，`-config` 只指定配置文件，不能指定密钥目录。
+
+```bash
+home=/opt/Ithiltir-dash
+sudo env DASH_HOME="$home" ./tools/migrate-legacy -config "$home/configs/config.local.yaml"
+```
+
+工具完成通知配置加密和指标历史回填后停在 `0013`。跨越 `0011` 时，单独备份生成的 `$home/configs/notify-config.key`。原始指标的清理任务在后续迁移读取 `database.metrics_raw_retention_days` 后才启用，默认保留 8 天。需要保留更久时，请先在原配置中设置天数。
+
+**受管安装**从新版包目录执行以下命令。它会下载目标版本、执行迁移并切换版本。确认成功后再启动已手动停止的服务。
+
+```bash
+sudo env DASH_HOME="$home" ./bin/dash update
+```
+
+`0.2.7` 及更早版本的旧二进制没有 `update` 子命令，旧版 `update_dash_linux.sh` 替换文件时会删除通知密钥。请勿使用这两个旧入口。
+
+**手工部署**从新版包目录执行以下命令，然后部署并启动配套的新版 Dash，保留原配置和密钥。
+
+```bash
+sudo env DASH_HOME="$home" ./bin/dash migrate -config "$home/configs/config.local.yaml"
+```
+
+中断后检查数据库版本。低于 `0013` 时排除故障并重跑旧库工具，达到 `0013` 后只需继续相应的新版步骤。受管更新已进入恢复流程时，从新版包目录执行 `sudo env DASH_HOME="$home" ./bin/dash update recover`。不要启动旧版服务。回滚需一起恢复原数据库、密钥和对应版本的程序。
+
 ## 0.4.2（2026-12-12）
 
 从 `0.4.1` 升级前，备份 PostgreSQL、`$DASH_HOME/themes/` 和原始主题包。迁移 `0017` 新增流量统计方向 `max_bucket_p95` 和月度快照列。迁移后不能只换回旧二进制。

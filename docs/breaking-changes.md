@@ -4,6 +4,35 @@
 
 Versions are listed newest first. Each entry identifies the client, configuration, or deployment changes required for that upgrade.
 
+## Upgrade legacy databases to 0013
+
+Run `SELECT max(version_id) FROM goose_db_version WHERE is_applied;` on the existing database. Use the normal installer for an empty database and the regular update path for schema `0013` or later. The legacy tool accepts only versions `0001` through `0012`.
+
+Stop Dash, back up PostgreSQL, and separately back up the existing `configs/notify-config.key` if present. Extract the new package into a separate directory and enter its `Ithiltir-dash/` directory. The examples use the default installation path. **Set `DASH_HOME` to the original installation directory for every command.** The `-config` flag selects the configuration file only. The key directory comes from `DASH_HOME`.
+
+```bash
+home=/opt/Ithiltir-dash
+sudo env DASH_HOME="$home" ./tools/migrate-legacy -config "$home/configs/config.local.yaml"
+```
+
+The tool encrypts notification settings and backfills metric history as needed, then stops at `0013`. If you crossed `0011`, back up the generated `$home/configs/notify-config.key` separately. Raw metric cleanup starts only after the subsequent migration reads `database.metrics_raw_retention_days`, which defaults to 8 days. Set a longer window in the original configuration before continuing if needed.
+
+**Managed installations** should run the following command from the new package. It downloads the target release, migrates the database and switches releases. Start the manually stopped service only after the update succeeds.
+
+```bash
+sudo env DASH_HOME="$home" ./bin/dash update
+```
+
+Dash `0.2.7` and earlier lack the `update` subcommand, and their old `update_dash_linux.sh` deletes the notification key when replacing files. Avoid both old entry points.
+
+**Manual deployments** should run the following command from the new package, then deploy and start the matching new Dash release with the original configuration and key.
+
+```bash
+sudo env DASH_HOME="$home" ./bin/dash migrate -config "$home/configs/config.local.yaml"
+```
+
+After an interruption, check the schema version. Resolve the error and repeat the legacy step if still below `0013`. Otherwise continue with the appropriate new release step. If a managed update requires recovery, run `sudo env DASH_HOME="$home" ./bin/dash update recover` from the new package. Do not restart the old service. A rollback requires restoring the previous database, matching key and binary together.
+
 ## 0.4.2 (2026-12-12)
 
 Before upgrading from `0.4.1`, back up PostgreSQL, `$DASH_HOME/themes/` and the original theme packages. Migration `0017` adds the `max_bucket_p95` traffic direction and a monthly snapshot column. Replacing only the binary cannot roll back this migration.

@@ -3,9 +3,44 @@ package migrate_test
 import (
 	"testing"
 
+	"dash/db/legacy"
 	"dash/internal/migrate"
 	pgtest "dash/internal/testutil/postgres"
+
+	kitmigration "github.com/Ithildur/EiluneKit/postgres/migration"
 )
+
+func TestIntegrationLegacyRawRetention(t *testing.T) {
+	ctx := t.Context()
+	db, keyPath := pgtest.NewDBAt(t, 12)
+	cfg := migrationConfig(t, db, keyPath)
+	if err := legacy.Run(ctx, cfg.DB, keyPath); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want int) {
+		t.Helper()
+		var total, configured int
+		err := db.Raw(`SELECT count(*), count(DISTINCT hypertable_name) FILTER (
+				WHERE scheduled AND (config->>'drop_after')::interval = interval '30 days')
+			FROM timescaledb_information.jobs
+			WHERE hypertable_schema = current_schema() AND proc_name = 'policy_retention'
+			  AND hypertable_name IN ('server_metrics', 'disk_metrics', 'disk_usage_metrics', 'disk_physical_metrics')`).Row().Scan(&total, &configured)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if total != want || configured != want {
+			t.Fatalf("raw retention jobs = %d, configured for 30 days = %d, want %d", total, configured, want)
+		}
+	}
+	check(0)
+	if _, err := kitmigration.Run(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate.SyncRetentionPolicies(ctx, db, 30, 45, 45); err != nil {
+		t.Fatal(err)
+	}
+	check(4)
+}
 
 func TestIntegrationRetentionPolicySyncPreservesJobs(t *testing.T) {
 	db := pgtest.NewDB(t)

@@ -104,6 +104,8 @@ AArch64 机器使用 `ARCH=arm64`。受支持的 Debian/Ubuntu 系统可由安�
 
 ### 更新
 
+新装从数据库基线 `0013` 开始。下方更新命令适用于 `0013` 及以上的数据库。仍在 `0001`～`0012` 的安装请按[旧库升级说明](docs/breaking-changes_CN.md#旧库升级到-0013)操作，显式设置 `DASH_HOME` 指向原安装目录，使用新版包中的 `tools/migrate-legacy` 和 `bin/dash`。
+
 ```bash
 /opt/Ithiltir-dash/bin/dash update --check
 sudo /opt/Ithiltir-dash/bin/dash update
@@ -167,7 +169,7 @@ bash scripts/package.sh --with-pve \
   -o release -t linux/amd64 --tar-gz
 ```
 
-每个目标的安装目录为 `release/<os>/<arch>/Ithiltir-dash/`。归档文件直接写入 `release/`。使用 `--zip` 需要预装 `zip` 命令。
+每个目标的安装目录为 `release/<os>/<arch>/Ithiltir-dash/`，其中包含同一平台的 `bin/dash` 和 `tools/migrate-legacy`。归档文件直接写入 `release/`。使用 `--zip` 需要预装 `zip` 命令。
 
 本地 Node 资产布局见 [deploy/node/README.md](deploy/node/README.md)。
 

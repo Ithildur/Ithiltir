@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -33,6 +34,28 @@ func LoadConfigCipher(path string) (*ConfigCipher, error) {
 		return nil, fmt.Errorf("load notification config key: %w", err)
 	}
 	return configCipher, nil
+}
+
+// LoadOrCreateConfigCipher is for migrations only. A lost key must never be
+// replaced when encrypted channels already exist.
+func LoadOrCreateConfigCipher(keyPath string, sealedCount int64) (*ConfigCipher, error) {
+	configCipher, err := LoadConfigCipher(keyPath)
+	if err == nil {
+		return configCipher, nil
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	if sealedCount != 0 {
+		return nil, fmt.Errorf(
+			"notification config key is missing while %d encrypted configs exist; restore the key from backup",
+			sealedCount,
+		)
+	}
+	if err := CreateConfigKey(keyPath); err != nil && !errors.Is(err, fs.ErrExist) {
+		return nil, err
+	}
+	return LoadConfigCipher(keyPath)
 }
 
 // CreateConfigKey creates the one installation-wide raw AES-256 key. It never

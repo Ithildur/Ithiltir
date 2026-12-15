@@ -1,11 +1,10 @@
-package migrations
+package legacy
 
 import (
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"strings"
 	"time"
@@ -142,7 +141,7 @@ func sealNotifyConfigs(ctx context.Context, tx *sql.Tx, keyPath string) error {
 	).Scan(&sealedCount); err != nil {
 		return fmt.Errorf("count encrypted notification configs: %w", err)
 	}
-	configCipher, err := loadOrCreateNotifyConfigCipher(keyPath, sealedCount)
+	configCipher, err := notify.LoadOrCreateConfigCipher(keyPath, sealedCount)
 	if err != nil {
 		return err
 	}
@@ -233,24 +232,4 @@ func sealNotifyConfigs(ctx context.Context, tx *sql.Tx, keyPath string) error {
 		return fmt.Errorf("require encrypted notification configs: %w", err)
 	}
 	return nil
-}
-
-func loadOrCreateNotifyConfigCipher(keyPath string, sealedCount int64) (*notify.ConfigCipher, error) {
-	configCipher, err := notify.LoadConfigCipher(keyPath)
-	if err == nil {
-		return configCipher, nil
-	}
-	if !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
-	}
-	if sealedCount != 0 {
-		return nil, fmt.Errorf(
-			"notification config key is missing while %d encrypted configs exist; restore the key from backup",
-			sealedCount,
-		)
-	}
-	if err := notify.CreateConfigKey(keyPath); err != nil && !errors.Is(err, fs.ErrExist) {
-		return nil, err
-	}
-	return notify.LoadConfigCipher(keyPath)
 }

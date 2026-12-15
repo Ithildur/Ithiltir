@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"dash/db/legacy"
+	"dash/db/migrations"
 	"dash/internal/config"
 	"dash/internal/infra"
 	"dash/internal/migrate"
@@ -82,18 +84,19 @@ func newDB(t testing.TB, target *int64) (*gorm.DB, string) {
 		t.Fatalf("open test database: %v", err)
 	}
 	keyPath := filepath.Join(t.TempDir(), "notify-config.key")
-	if err := os.WriteFile(keyPath, make([]byte, notify.ConfigKeySize), 0o600); err != nil {
-		t.Fatalf("create test notification config key: %v", err)
-	}
 	sqlDB, err := db.DB()
 	if err != nil {
 		t.Fatalf("extract sql.DB: %v", err)
 	}
-	migrationCfg := migrate.New(sqlDB, keyPath)
 	if target == nil {
-		_, err = kitmigration.Run(ctx, migrationCfg)
+		_, err = kitmigration.Run(ctx, migrate.New(sqlDB, keyPath))
+	} else if *target < migrations.BaselineVersion {
+		if err := notify.CreateConfigKey(keyPath); err != nil {
+			t.Fatalf("create legacy notification config key: %v", err)
+		}
+		_, err = kitmigration.RunTo(ctx, legacy.New(sqlDB, keyPath), *target)
 	} else {
-		_, err = kitmigration.RunTo(ctx, migrationCfg, *target)
+		_, err = kitmigration.RunTo(ctx, migrate.New(sqlDB, keyPath), *target)
 	}
 	if err != nil {
 		t.Fatalf("run migrations: %v", err)

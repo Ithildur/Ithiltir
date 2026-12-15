@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"dash/db/migrations"
+
 	"gorm.io/gorm"
 )
 
@@ -22,7 +24,7 @@ func SyncOnlineJob(ctx context.Context, db *gorm.DB, offlineAfter time.Duration,
 		return err
 	}
 	if err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", advisoryLockID).Error; err != nil {
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", migrations.LockID).Error; err != nil {
 			return err
 		}
 		var jobID int

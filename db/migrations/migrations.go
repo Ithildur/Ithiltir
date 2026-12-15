@@ -1,33 +1,50 @@
 package migrations
 
 import (
+	"context"
+	"database/sql"
 	"embed"
+	"fmt"
 	"io/fs"
+
+	"dash/internal/notify"
 
 	"github.com/pressly/goose/v3"
 )
 
-//go:embed *.sql */*.sql
+const (
+	BaselineVersion       = 13
+	LockID          int64 = 749153421
+)
+
+//go:embed *.sql
 var files embed.FS
 
-// Files returns the migration filesystem. Goose only discovers SQL files at
-// its root; version subdirectories hold SQL owned by registered Go migrations.
+//go:embed 0013_baseline/schema.sql
+var baselineSQL string
+
+// Files returns the incremental SQL migrations following the baseline.
 func Files() fs.FS {
 	return files
 }
 
-// Go returns migrations that require application code in addition to SQL.
+// Go registers the baseline at the same version as the last legacy migration.
 func Go(notifyKeyPath string) []*goose.Migration {
-	return []*goose.Migration{
-		notificationAndTrafficState(notifyKeyPath),
-		metricsHistory(),
-	}
-}
-
-func readSQL(name string) string {
-	body, err := files.ReadFile(name)
-	if err != nil {
-		panic(err)
-	}
-	return string(body)
+	baseline := goose.NewGoMigration(BaselineVersion, &goose.GoFunc{
+		RunTx: func(ctx context.Context, tx *sql.Tx) error {
+			var version int64
+			if err := tx.QueryRowContext(ctx, "SELECT max(version_id) FROM goose_db_version WHERE is_applied").Scan(&version); err != nil {
+				return fmt.Errorf("read schema version: %w", err)
+			}
+			if version != 0 {
+				return fmt.Errorf("schema %04d requires tools/migrate-legacy first, then rerun dash migrate with the same DASH_HOME", version)
+			}
+			if _, err := tx.ExecContext(ctx, baselineSQL); err != nil {
+				return fmt.Errorf("create baseline schema: %w", err)
+			}
+			_, err := notify.LoadOrCreateConfigCipher(notifyKeyPath, 0)
+			return err
+		},
+	}, nil)
+	return []*goose.Migration{baseline}
 }

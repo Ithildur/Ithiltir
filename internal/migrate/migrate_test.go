@@ -8,8 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"dash/db/legacy"
 	"dash/db/migrations"
 	"dash/internal/migrate"
+	"dash/internal/notify"
 	trafficstore "dash/internal/store/traffic"
 	pgtest "dash/internal/testutil/postgres"
 
@@ -19,7 +21,6 @@ import (
 )
 
 func TestIntegrationNotificationMigrationRemovesDeletedChannelRefs(t *testing.T) {
-	ctx := context.Background()
 	db, keyPath := pgtest.NewDBAt(t, 10)
 
 	var activeID int64
@@ -65,9 +66,7 @@ func TestIntegrationNotificationMigrationRemovesDeletedChannelRefs(t *testing.T)
 	if activeRefs != 1 {
 		t.Fatalf("legacy channel ids = %s with %d active refs, want one", before, activeRefs)
 	}
-	if _, err := kitmigration.Run(ctx, migrationConfig(t, db, keyPath)); err != nil {
-		t.Fatalf("rerun notification migration: %v", err)
-	}
+	upgradeLegacy(t, db, keyPath)
 
 	var raw string
 	if err := db.Raw("SELECT channel_ids::text FROM alert_settings WHERE scope = 'global'").Scan(&raw).Error; err != nil {
@@ -118,9 +117,7 @@ func TestIntegrationTrafficCycleMigrationPreservesEffectiveNodeCycles(t *testing
 	`).Error; err != nil {
 		t.Fatalf("seed legacy traffic cycles: %v", err)
 	}
-	if _, err := kitmigration.Run(ctx, migrationConfig(t, db, keyPath)); err != nil {
-		t.Fatalf("rerun traffic migration: %v", err)
-	}
+	upgradeLegacy(t, db, keyPath)
 
 	type cycleRow struct {
 		Mode     string `gorm:"column:traffic_cycle_mode"`
@@ -128,7 +125,7 @@ func TestIntegrationTrafficCycleMigrationPreservesEffectiveNodeCycles(t *testing
 		Anchor   string `gorm:"column:traffic_billing_anchor_date"`
 		Timezone string `gorm:"column:traffic_billing_timezone"`
 	}
-	var legacy cycleRow
+	var inherited cycleRow
 	if err := db.Raw(`
 		SELECT traffic_cycle_mode,
 		       traffic_billing_start_day,
@@ -136,11 +133,11 @@ func TestIntegrationTrafficCycleMigrationPreservesEffectiveNodeCycles(t *testing
 		       traffic_billing_timezone
 		FROM servers
 		WHERE secret = 'legacy-default-secret'
-	`).Scan(&legacy).Error; err != nil {
+	`).Scan(&inherited).Error; err != nil {
 		t.Fatalf("load migrated legacy cycle: %v", err)
 	}
-	if legacy.Mode != "clamp_to_month_end" || legacy.Day != 20 || legacy.Anchor != "" || legacy.Timezone != "UTC" {
-		t.Fatalf("legacy cycle = %#v, want inherited clamp day 20 UTC", legacy)
+	if inherited.Mode != "clamp_to_month_end" || inherited.Day != 20 || inherited.Anchor != "" || inherited.Timezone != "UTC" {
+		t.Fatalf("legacy cycle = %#v, want inherited clamp day 20 UTC", inherited)
 	}
 
 	var explicit cycleRow
@@ -193,7 +190,6 @@ func TestIntegrationTrafficCycleMigrationPreservesEffectiveNodeCycles(t *testing
 }
 
 func TestIntegrationReleaseMigrationWidensNaturalObservationFields(t *testing.T) {
-	ctx := context.Background()
 	db, keyPath := pgtest.NewDBAt(t, 10)
 
 	if err := db.Exec(`
@@ -224,9 +220,7 @@ func TestIntegrationReleaseMigrationWidensNaturalObservationFields(t *testing.T)
 	`).Error; err != nil {
 		t.Fatalf("seed legacy observation rows: %v", err)
 	}
-	if _, err := kitmigration.Run(ctx, migrationConfig(t, db, keyPath)); err != nil {
-		t.Fatalf("rerun release migration: %v", err)
-	}
+	upgradeLegacy(t, db, keyPath)
 
 	type columnType struct {
 		Name string `gorm:"column:name"`
@@ -700,8 +694,25 @@ func TestIntegrationPVEGuestNamesUpgrade(t *testing.T) {
 }
 
 func TestIntegrationSchemaVersionGuard(t *testing.T) {
-	ctx := context.Background()
-	db := pgtest.NewDB(t)
+	ctx := t.Context()
+	db, keyPath := pgtest.NewDBAt(t, migrations.BaselineVersion)
+	cfg := migrationConfig(t, db, keyPath)
+	var versions string
+	if err := db.Raw("SELECT string_agg(version_id::text, ',' ORDER BY version_id) FROM goose_db_version WHERE version_id > 0").Scan(&versions).Error; err != nil {
+		t.Fatal(err)
+	}
+	if versions != "13" {
+		t.Fatalf("fresh migration history = %q, want only 13", versions)
+	}
+	if _, err := notify.LoadConfigCipher(keyPath); err != nil {
+		t.Fatalf("load fresh installation key: %v", err)
+	}
+	if err := legacy.Run(ctx, cfg.DB, keyPath); err == nil {
+		t.Fatal("legacy tool accepted a baseline database")
+	}
+	if _, err := kitmigration.Run(ctx, cfg); err != nil {
+		t.Fatalf("upgrade baseline: %v", err)
+	}
 	if err := kitmigration.RequireCurrent(ctx, migrationConfig(t, db, "")); err != nil {
 		t.Fatalf("RequireCurrent(current) error = %v", err)
 	}
@@ -728,6 +739,20 @@ func TestIntegrationSchemaVersionGuard(t *testing.T) {
 	}
 	if _, err := kitmigration.Run(ctx, migrationConfig(t, db, "")); !errors.Is(err, kitmigration.ErrSchemaAhead) {
 		t.Fatalf("Run(ahead) error = %v, want ErrSchemaAhead", err)
+	}
+}
+
+func upgradeLegacy(t testing.TB, db *gorm.DB, keyPath string) {
+	t.Helper()
+	cfg := migrationConfig(t, db, keyPath)
+	if err := legacy.Run(t.Context(), cfg.DB, keyPath); err != nil {
+		t.Fatalf("upgrade to 0013: %v", err)
+	}
+	if err := kitmigration.RequireCurrent(t.Context(), legacy.New(cfg.DB, keyPath)); err != nil {
+		t.Fatalf("legacy upgrade did not stop at 0013: %v", err)
+	}
+	if _, err := kitmigration.Run(t.Context(), cfg); err != nil {
+		t.Fatalf("upgrade from 0013: %v", err)
 	}
 }
 

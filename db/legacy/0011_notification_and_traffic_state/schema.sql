@@ -225,6 +225,9 @@ BEGIN
     ) INTO change_disk_io;
 
     IF change_disk_io THEN
+        -- Stop refreshes before taking DDL locks. Migration 0013 installs the final policies.
+        PERFORM remove_continuous_aggregate_policy('disk_metrics_15m', if_exists => TRUE);
+        PERFORM remove_continuous_aggregate_policy('disk_metrics_1h', if_exists => TRUE);
         DROP MATERIALIZED VIEW IF EXISTS disk_metrics_15m;
         DROP MATERIALIZED VIEW IF EXISTS disk_metrics_1h;
         PERFORM remove_compression_policy('disk_metrics', if_exists => TRUE);
@@ -286,6 +289,8 @@ BEGIN
     ) INTO change_disk_usage;
 
     IF change_disk_usage THEN
+        PERFORM remove_continuous_aggregate_policy('disk_usage_metrics_15m', if_exists => TRUE);
+        PERFORM remove_continuous_aggregate_policy('disk_usage_metrics_1h', if_exists => TRUE);
         DROP MATERIALIZED VIEW IF EXISTS disk_usage_metrics_15m;
         DROP MATERIALIZED VIEW IF EXISTS disk_usage_metrics_1h;
         PERFORM remove_compression_policy('disk_usage_metrics', if_exists => TRUE);
@@ -317,10 +322,6 @@ ALTER TABLE server_current_disk_usage_metrics
     ALTER COLUMN ref TYPE VARCHAR(320),
     ALTER COLUMN mountpoint TYPE TEXT,
     ALTER COLUMN path TYPE TEXT;
-
-SELECT add_compression_policy('disk_metrics', INTERVAL '7 days');
-SELECT add_compression_policy('disk_physical_metrics', INTERVAL '7 days');
-SELECT add_compression_policy('disk_usage_metrics', INTERVAL '7 days');
 
 CREATE MATERIALIZED VIEW disk_metrics_15m
 WITH (
@@ -435,26 +436,6 @@ SELECT
 FROM disk_usage_metrics
 GROUP BY bucket, server_id, name, ref, mountpoint
 WITH NO DATA;
-
-SELECT add_continuous_aggregate_policy('disk_usage_metrics_15m',
-    start_offset => INTERVAL '31 days',
-    end_offset => INTERVAL '5 minutes',
-    schedule_interval => INTERVAL '5 minutes');
-
-SELECT add_continuous_aggregate_policy('disk_usage_metrics_1h',
-    start_offset => INTERVAL '31 days',
-    end_offset => INTERVAL '10 minutes',
-    schedule_interval => INTERVAL '10 minutes');
-
-SELECT add_continuous_aggregate_policy('disk_metrics_15m',
-    start_offset => INTERVAL '31 days',
-    end_offset => INTERVAL '5 minutes',
-    schedule_interval => INTERVAL '5 minutes');
-
-SELECT add_continuous_aggregate_policy('disk_metrics_1h',
-    start_offset => INTERVAL '31 days',
-    end_offset => INTERVAL '10 minutes',
-    schedule_interval => INTERVAL '10 minutes');
 
 ALTER TABLE traffic_month_usage
     ADD COLUMN covered_from TIMESTAMPTZ;

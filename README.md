@@ -104,6 +104,8 @@ HTTP remains the default for compatibility. Set `ITHILTIR_NODE_TRANSPORT=grpc` (
 
 ### Update
 
+Fresh installations start at schema `0013`. The commands below are for databases at `0013` or later. For schemas `0001` through `0012`, follow the [legacy upgrade instructions](docs/breaking-changes.md#upgrade-legacy-databases-to-0013). Run both `tools/migrate-legacy` and `bin/dash` from the new package with `DASH_HOME` set to the existing installation.
+
 ```bash
 /opt/Ithiltir-dash/bin/dash update --check
 sudo /opt/Ithiltir-dash/bin/dash update
@@ -167,7 +169,7 @@ bash scripts/package.sh --with-pve \
   -o release -t linux/amd64 --tar-gz
 ```
 
-Each target has its own unpacked directory under `release/<os>/<arch>/Ithiltir-dash/`. Archives are written directly to `release/`. The optional `--zip` format requires the `zip` command.
+Each target has its own unpacked directory under `release/<os>/<arch>/Ithiltir-dash/` with matching `bin/dash` and `tools/migrate-legacy` binaries. Archives are written directly to `release/`. The optional `--zip` format requires the `zip` command.
 
 Local Node asset layouts are documented in [deploy/node/README.md](deploy/node/README.md).
 
