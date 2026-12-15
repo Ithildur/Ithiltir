@@ -9,9 +9,10 @@ set -euo pipefail
 
 APP="dash"
 
-readonly POSTGRES_VERSION="16.15"
+readonly POSTGRES_MIN_MAJOR=16
+readonly POSTGRES_VERSION="18.7"
 readonly POSTGRES_MAJOR="${POSTGRES_VERSION%%.*}"
-readonly TIMESCALEDB_VERSION="2.29.1"
+readonly TIMESCALEDB_VERSION="2.29.3"
 readonly DEFAULT_NODE_OFFLINE_THRESHOLD="17s"
 
 INSTALL_DIR="/opt/Ithiltir-dash"
@@ -737,7 +738,7 @@ detect_os() {
 		OS_FAMILY="manual"
 		PKG_MANAGER=""
 		PKG_MANAGER_LABEL="manual"
-		say_err "警告：Alpine 上的 Dash 仅支持显式手动模式；PostgreSQL ${POSTGRES_MAJOR}+、匹配其主版本的 TimescaleDB 和 Redis 必须预先安装并运行；全新环境目标为 PostgreSQL ${POSTGRES_VERSION} / TimescaleDB ${TIMESCALEDB_VERSION}。" "WARNING: Dash supports only explicit manual mode on Alpine; PostgreSQL ${POSTGRES_MAJOR}+, TimescaleDB for that PostgreSQL major, and Redis must already be installed and running; the fresh-environment target is PostgreSQL ${POSTGRES_VERSION} / TimescaleDB ${TIMESCALEDB_VERSION}."
+		say_err "警告：Alpine 上的 Dash 仅支持显式手动模式；PostgreSQL ${POSTGRES_MIN_MAJOR}+、匹配其主版本的 TimescaleDB 和 Redis 必须预先安装并运行；全新环境目标为 PostgreSQL ${POSTGRES_VERSION} / TimescaleDB ${TIMESCALEDB_VERSION}。" "WARNING: Dash supports only explicit manual mode on Alpine; PostgreSQL ${POSTGRES_MIN_MAJOR}+, TimescaleDB for that PostgreSQL major, and Redis must already be installed and running; the fresh-environment target is PostgreSQL ${POSTGRES_VERSION} / TimescaleDB ${TIMESCALEDB_VERSION}."
 		return 0
 		;;
 	*)
@@ -864,7 +865,7 @@ ensure_postgres_binaries_on_path() {
 	fi
 
 	local dir major best_dir="" best_major=0
-	if [[ "$current_major" =~ ^[0-9]+$ ]] && ((current_major >= POSTGRES_MAJOR)); then
+	if [[ "$current_major" =~ ^[0-9]+$ ]] && ((current_major >= POSTGRES_MIN_MAJOR)); then
 		best_major="$current_major"
 	fi
 	local -a dirs=()
@@ -874,7 +875,7 @@ ensure_postgres_binaries_on_path() {
 	for dir in "${dirs[@]}"; do
 		[[ -x "${dir}/psql" ]] || continue
 		major="$("${dir}/psql" --version 2>/dev/null | sed -nE 's/.* ([0-9]+)(\.[0-9]+)?.*/\1/p')"
-		if [[ "$major" =~ ^[0-9]+$ ]] && ((major >= POSTGRES_MAJOR && major > best_major)); then
+		if [[ "$major" =~ ^[0-9]+$ ]] && ((major >= POSTGRES_MIN_MAJOR && major > best_major)); then
 			best_dir="$dir"
 			best_major="$major"
 		fi
@@ -1107,7 +1108,7 @@ init_postgres_cluster_if_needed() {
 	postgres_cluster_initialized || die "$(txt "PostgreSQL 数据目录初始化失败" "PostgreSQL data directory was not initialized")"
 }
 
-install_postgresql16() {
+install_postgresql() {
 	ensure_pkg_prereqs
 	setup_postgresql_repo
 	pkg_update
@@ -1171,33 +1172,23 @@ postgres_major_version() {
 	echo "${v%%.*}"
 }
 
-ensure_postgresql16_and_password() {
-	local installed_by_script="0"
-	local major
+ensure_postgresql() {
+	local major pw pw_sql
 	major="$(postgres_major_version)"
 
-	if [[ -z "$major" ]] || ! [[ "$major" =~ ^[0-9]+$ ]]; then
-		if prompt_yes_no "$(txt "未检测到 PostgreSQL，是否安装新装锁定版本 PostgreSQL ${POSTGRES_VERSION}？" "PostgreSQL not detected. Install the pinned fresh-install version ${POSTGRES_VERSION}?")"; then
-			install_postgresql16
-			installed_by_script="1"
-		else
-			die "$(txt "未安装 PostgreSQL，无法继续" "PostgreSQL is required")"
-		fi
-	elif ((major < POSTGRES_MAJOR)); then
-		if prompt_yes_no "$(txt "检测到 PostgreSQL ${major}，需要 ${POSTGRES_MAJOR}+。是否安装 PostgreSQL ${POSTGRES_VERSION}？" "Detected PostgreSQL ${major}. Need ${POSTGRES_MAJOR}+. Install PostgreSQL ${POSTGRES_VERSION}?")"; then
-			install_postgresql16
-			installed_by_script="1"
-		else
+	if [[ "$major" =~ ^[0-9]+$ ]]; then
+		((major >= POSTGRES_MIN_MAJOR)) && return 0
+		prompt_yes_no "$(txt "检测到 PostgreSQL ${major}，需要 ${POSTGRES_MIN_MAJOR}+。是否安装 PostgreSQL ${POSTGRES_VERSION}？" "Detected PostgreSQL ${major}. Need ${POSTGRES_MIN_MAJOR}+. Install PostgreSQL ${POSTGRES_VERSION}?")" ||
 			die "$(txt "PostgreSQL 版本不足，无法继续" "PostgreSQL version too old")"
-		fi
+	else
+		prompt_yes_no "$(txt "未检测到 PostgreSQL，是否安装新装锁定版本 PostgreSQL ${POSTGRES_VERSION}？" "PostgreSQL not detected. Install the pinned fresh-install version ${POSTGRES_VERSION}?")" ||
+			die "$(txt "未安装 PostgreSQL，无法继续" "PostgreSQL is required")"
 	fi
 
-	if [[ "$installed_by_script" == "1" ]]; then
-		local pw pw_sql
-		pw="$(prompt_secret_confirm "$(txt "请设置 PostgreSQL 管理员（postgres）密码" "Set PostgreSQL admin (postgres) password")")"
-		pw_sql="$(sql_escape_literal "$pw")"
-		as_postgres psql -v ON_ERROR_STOP=1 -c "ALTER USER postgres WITH PASSWORD '${pw_sql}';" >/dev/null
-	fi
+	install_postgresql
+	pw="$(prompt_secret_confirm "$(txt "请设置 PostgreSQL 管理员（postgres）密码" "Set PostgreSQL admin (postgres) password")")"
+	pw_sql="$(sql_escape_literal "$pw")"
+	as_postgres psql -v ON_ERROR_STOP=1 -c "ALTER USER postgres WITH PASSWORD '${pw_sql}';" >/dev/null
 }
 
 timescaledb_installed() {
@@ -1228,7 +1219,7 @@ install_timescaledb_for_postgres() {
 	ensure_pkg_prereqs
 	local pg_major
 	pg_major="$(postgres_major_version)"
-	[[ "$pg_major" =~ ^[0-9]+$ ]] && ((pg_major >= POSTGRES_MAJOR)) || die "$(txt "无法确定受支持的 PostgreSQL 主版本" "Cannot determine a supported PostgreSQL major version")"
+	[[ "$pg_major" =~ ^[0-9]+$ ]] && ((pg_major >= POSTGRES_MIN_MAJOR)) || die "$(txt "无法确定受支持的 PostgreSQL 主版本" "Cannot determine a supported PostgreSQL major version")"
 
 	case "${OS_FAMILY}" in
 	debian)
@@ -1509,7 +1500,7 @@ ensure_redis_82plus() {
 check_preinstalled_dependencies() {
 	local major
 	major="$(postgres_major_version)"
-	[[ "$major" =~ ^[0-9]+$ ]] && ((major >= POSTGRES_MAJOR)) || die "$(txt "手动依赖模式要求已安装 PostgreSQL ${POSTGRES_MAJOR}+" "Manual dependency mode requires PostgreSQL ${POSTGRES_MAJOR}+")"
+	[[ "$major" =~ ^[0-9]+$ ]] && ((major >= POSTGRES_MIN_MAJOR)) || die "$(txt "手动依赖模式要求已安装 PostgreSQL ${POSTGRES_MIN_MAJOR}+" "Manual dependency mode requires PostgreSQL ${POSTGRES_MIN_MAJOR}+")"
 	timescaledb_installed || die "$(txt "手动依赖模式要求已安装与当前 PostgreSQL 匹配的 TimescaleDB" "Manual dependency mode requires TimescaleDB for the installed PostgreSQL")"
 	as_postgres psql -d postgres -tAc 'SELECT 1' >/dev/null || die "$(txt "无法连接本机 PostgreSQL；请先启动服务" "Cannot connect to local PostgreSQL; start it before continuing")"
 }
@@ -2296,7 +2287,7 @@ main() {
 	if [[ "$OS_FAMILY" == "manual" || "$SERVICE_MANAGER" == "none" ]]; then
 		check_preinstalled_dependencies
 	else
-		ensure_postgresql16_and_password
+		ensure_postgresql
 		ensure_timescaledb_enabled
 		ensure_redis_82plus
 	fi

@@ -11,11 +11,15 @@ permissions:
   contents: read
 
 jobs:
-  package:
+  go-test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: [18, 17, 16]
     services:
       timescaledb:
-        image: timescale/timescaledb:2.29.1-pg16
+        image: timescale/timescaledb:2.29.3-pg${{ matrix.postgres }}
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -41,6 +45,27 @@ jobs:
             go.sum
             tools/go.sum
 
+      - name: Go Test
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable
+        run: go test ./...
+
+  package:
+    needs: go-test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+          check-latest: true
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
+
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
@@ -48,11 +73,6 @@ jobs:
 
       - name: Install Frontend Dependencies
         run: cd web && bun install --frozen-lockfile
-
-      - name: Go Test
-        env:
-          TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable
-        run: go test ./...
 
       - name: Go Format Check
         shell: bash

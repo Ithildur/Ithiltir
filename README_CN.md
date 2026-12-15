@@ -50,6 +50,8 @@ sudo bash install_dash_linux.sh --lang zh --service-manager=systemd
 
 AArch64 机器使用 `ARCH=arm64`。受支持的 Debian/Ubuntu 系统可由安装器准备依赖、执行迁移并注册 systemd 服务。
 
+新装数据库使用 PostgreSQL 18.7 和 TimescaleDB 2.29.3。已安装 PostgreSQL 16 或 17 及对应主版本的 TimescaleDB 时，安装器会沿用现有数据库。Dash 更新只迁移应用表结构，不升级 PostgreSQL 主版本。
+
 在[标准生产部署](https://www.ithiltir.dev/docs/Install/AllInOne)中，Dash、PostgreSQL（含 TimescaleDB）和 Redis 同机运行，由本机反向代理提供 HTTPS 入口。
 
 安装器自动将数据库名和角色名转为小写。若名称是 PostgreSQL 保留关键字，安装器会提示重新输入该名称。
@@ -127,7 +129,7 @@ sudo /opt/Ithiltir-dash/bin/dash update recover
 
 ## 源码运行
 
-源码开发需要 Go 1.27.3+、Bun 1.3.11、PostgreSQL 16+ 及对应主版本的 TimescaleDB。除非用 `--no-redis` 启动，否则还需要 Redis。
+源码开发需要 Go 1.27.3+、Bun 1.3.11、PostgreSQL 及对应主版本的 TimescaleDB。PostgreSQL 以 18 为基线，CI 同时测试 16 和 17。除非用 `--no-redis` 启动，否则还需要 Redis。
 
 ```bash
 cp configs/config.example.yaml config.local.yaml

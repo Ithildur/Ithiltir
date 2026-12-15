@@ -50,6 +50,8 @@ sudo bash install_dash_linux.sh --lang en --service-manager=systemd
 
 Use `ARCH=arm64` on AArch64 systems. On supported Debian/Ubuntu systems, the installer can provision dependencies, run migrations, and register the systemd service.
 
+Fresh database installations use PostgreSQL 18.7 and TimescaleDB 2.29.3. The installer reuses existing PostgreSQL 16 and 17 installations with a matching TimescaleDB build. Dash updates migrate the application schema and leave the PostgreSQL major version unchanged.
+
 In a [standard production deployment](https://www.ithiltir.dev/en/docs/Install/AllInOne), Dash, PostgreSQL with TimescaleDB, and Redis run on one host behind a local HTTPS reverse proxy.
 
 The installer converts database and role names to lowercase and asks for a different name if PostgreSQL reserves the keyword.
@@ -127,7 +129,7 @@ Read the [breaking changes](docs/breaking-changes.md) before upgrading across ve
 
 ## Run From Source
 
-Source development requires Go 1.27.3+, Bun 1.3.11, PostgreSQL 16+ with a matching TimescaleDB build, and Redis unless Dash is started with `--no-redis`.
+Source development requires Go 1.27.3+, Bun 1.3.11, PostgreSQL with a matching TimescaleDB build, and Redis unless Dash is started with `--no-redis`. PostgreSQL 18 is the baseline. CI also tests PostgreSQL 16 and 17.
 
 ```bash
 cp configs/config.example.yaml config.local.yaml
