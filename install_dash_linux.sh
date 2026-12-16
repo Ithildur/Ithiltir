@@ -684,7 +684,7 @@ detect_os() {
 	debian)
 		local major="${OS_VERSION_ID%%.*}"
 		[[ "$major" =~ ^[0-9]+$ ]] || die "$(txt "无法解析 Debian VERSION_ID=${OS_VERSION_ID:-}" "Cannot parse Debian VERSION_ID=${OS_VERSION_ID:-}")"
-		((major >= 11)) || die "$(txt "仅支持 Debian 11+，当前 VERSION_ID=${OS_VERSION_ID}" "Only Debian 11+ is supported (current VERSION_ID=${OS_VERSION_ID})")"
+		((major >= 12)) || die "$(txt "仅支持 Debian 12+，当前 VERSION_ID=${OS_VERSION_ID}" "Only Debian 12+ is supported (current VERSION_ID=${OS_VERSION_ID})")"
 		OS_FAMILY="debian"
 		APT_REPO_ID="debian"
 		APT_REPO_CODENAME="${DEBIAN_CODENAME:-${VERSION_CODENAME:-}}"

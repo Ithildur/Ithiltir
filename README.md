@@ -48,9 +48,9 @@ cd Ithiltir-dash
 sudo bash install_dash_linux.sh --lang en --service-manager=systemd
 ```
 
-Use `ARCH=arm64` on AArch64 systems. On supported Debian/Ubuntu systems, the installer can provision dependencies, run migrations, and register the systemd service.
+Use `ARCH=arm64` on AArch64 systems. If the package repositories for your distribution and architecture lack the required versions, [install the dependencies manually](https://www.ithiltir.dev/en/docs/Install/Requirements#preinstall) before running the installer above.
 
-Fresh database installations use PostgreSQL 18.7 and TimescaleDB 2.29.3. The installer reuses existing PostgreSQL 16 and 17 installations with a matching TimescaleDB build. Dash updates migrate the application schema and leave the PostgreSQL major version unchanged.
+The installer defaults to PostgreSQL 18.7 and TimescaleDB 2.29.3. It also reuses local PostgreSQL 16 or 17 installations with matching TimescaleDB builds. Dash updates leave the PostgreSQL major version unchanged.
 
 In a [standard production deployment](https://www.ithiltir.dev/en/docs/Install/AllInOne), Dash, PostgreSQL with TimescaleDB, and Redis run on one host behind a local HTTPS reverse proxy.
 
