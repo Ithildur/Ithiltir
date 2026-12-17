@@ -4,7 +4,13 @@
 
 Versions are listed newest first. Each entry identifies the client, configuration, or deployment changes required for that upgrade.
 
-## Upgrade legacy databases to 0013
+## 0.5.0
+
+Before upgrading from `0.4.2`, back up PostgreSQL and your configuration files. Save the existing `configs/notify-config.key` separately. On managed installations, `dash update` applies migration `0018` automatically. For manual deployments, stop the old process, run the new `dash migrate` with the original `DASH_HOME`, then start the new Dash.
+
+PostgreSQL 16 and 17 remain supported. **Dash `0.4.2` and earlier refuse to start after migration `0018`.** To roll back, restore the pre-upgrade database, matching key and old binary together.
+
+### Upgrade legacy databases to 0013
 
 Run `SELECT max(version_id) FROM goose_db_version WHERE is_applied;` on the existing database. Use the normal installer for an empty database and the regular update path for schema `0013` or later. The legacy tool accepts only versions `0001` through `0012`.
 
