@@ -2,6 +2,7 @@ package migrate_test
 
 import (
 	"testing"
+	"time"
 
 	"dash/db/legacy"
 	"dash/internal/migrate"
@@ -40,6 +41,48 @@ func TestIntegrationLegacyRawRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(4)
+}
+
+func TestIntegrationMetricsCompression(t *testing.T) {
+	db, keyPath := pgtest.NewDBAt(t, 17)
+	if _, err := kitmigration.Run(t.Context(), migrationConfig(t, db, keyPath)); err != nil {
+		t.Fatal(err)
+	}
+	// Pause the scheduler before seeding old chunks so only run_job compresses them.
+	var jobs []int
+	if err := db.Raw(`SELECT (alter_job(job_id, scheduled => false)).job_id
+		FROM timescaledb_information.jobs
+		WHERE hypertable_schema = current_schema() AND hypertable_name IN ('nic_metrics', 'node_online')
+		  AND proc_name = 'policy_compression' AND scheduled
+		  AND (config->>'compress_after')::interval = INTERVAL '1 day'`).Scan(&jobs).Error; err != nil || len(jobs) != 2 {
+		t.Fatalf("one-day compression jobs = %v, error = %v", jobs, err)
+	}
+	var id int64
+	if err := db.Raw(`INSERT INTO servers (name, hostname, secret)
+		VALUES ('compression', 'compression', 'compression-secret') RETURNING id`).Scan(&id).Error; err != nil {
+		t.Fatal(err)
+	}
+	minute := time.Now().UTC().Truncate(time.Minute).Add(-72 * time.Hour)
+	if err := db.Exec(`INSERT INTO nic_metrics (server_id, iface, collected_at) VALUES (?, 'eth0', ?)`, id, minute).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`INSERT INTO node_online (server_id, minute, online_ms, observed_ms)
+		VALUES (?, ?, 30000, 60000)`, id, minute).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, jobID := range jobs {
+		if err := db.Exec("CALL run_job(?)", jobID).Error; err != nil {
+			t.Fatalf("run compression job %d: %v", jobID, err)
+		}
+	}
+	for _, table := range []string{"nic_metrics", "node_online"} {
+		var compressed bool
+		if err := db.Raw(`SELECT is_compressed FROM timescaledb_information.chunks
+			WHERE hypertable_schema = current_schema() AND hypertable_name = ?
+			  AND range_start <= ? AND range_end > ?`, table, minute, minute).Row().Scan(&compressed); err != nil || !compressed {
+			t.Fatalf("%s compressed = %v, error = %v", table, compressed, err)
+		}
+	}
 }
 
 func TestIntegrationRetentionPolicySyncPreservesJobs(t *testing.T) {

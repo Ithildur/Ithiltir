@@ -576,8 +576,14 @@ func TestIntegrationNodeOnlineMigration(t *testing.T) {
 				return err
 			}
 			if err := tx.Exec(`
-				UPDATE node_online SET minute = minute - INTERVAL '2 minutes'
-				WHERE server_id IN (SELECT id FROM servers WHERE name LIKE 'sample-%');
+				WITH sampled AS (
+					DELETE FROM node_online
+					WHERE minute = date_trunc('minute', now()) - INTERVAL '1 minute'
+					  AND server_id IN (SELECT id FROM servers WHERE name LIKE 'sample-%')
+					RETURNING server_id, minute, online_ms, observed_ms
+				)
+				INSERT INTO node_online (server_id, minute, online_ms, observed_ms)
+				SELECT server_id, minute - INTERVAL '2 minutes', online_ms, observed_ms FROM sampled;
 				UPDATE servers SET is_deleted = true WHERE name = 'sample-live';
 			`).Error; err != nil {
 				return err
