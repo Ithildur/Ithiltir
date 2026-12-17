@@ -4,7 +4,7 @@
 
 Versions are listed newest first. Each entry identifies the client, configuration, or deployment changes required for that upgrade.
 
-## 0.5.0
+## 0.5.0 (2026-12-17)
 
 Before upgrading from `0.4.2`, back up PostgreSQL and your configuration files. Save the existing `configs/notify-config.key` separately. On managed installations, `dash update` applies migration `0018` automatically. For manual deployments, stop the old process, run the new `dash migrate` with the original `DASH_HOME`, then start the new Dash.
 
