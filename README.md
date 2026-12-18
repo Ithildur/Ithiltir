@@ -129,7 +129,7 @@ Read the [breaking changes](docs/breaking-changes.md) before upgrading across ve
 
 ## Run From Source
 
-Source development requires Go 1.27.3+, Bun 1.3.11, PostgreSQL with a matching TimescaleDB build, and Redis unless Dash is started with `--no-redis`. PostgreSQL 18 is the baseline. CI also tests PostgreSQL 16 and 17.
+Source development requires Go 1.27.5+, Bun 1.4.5, PostgreSQL with a matching TimescaleDB build, and Redis unless Dash is started with `--no-redis`. PostgreSQL 18 is the baseline. CI also tests PostgreSQL 16 and 17.
 
 ```bash
 cp configs/config.example.yaml config.local.yaml

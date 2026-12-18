@@ -129,7 +129,7 @@ sudo /opt/Ithiltir-dash/bin/dash update recover
 
 ## 源码运行
 
-源码开发需要 Go 1.27.3+、Bun 1.3.11、PostgreSQL 及对应主版本的 TimescaleDB。PostgreSQL 以 18 为基线，CI 同时测试 16 和 17。除非用 `--no-redis` 启动，否则还需要 Redis。
+源码开发需要 Go 1.27.5+、Bun 1.4.5、PostgreSQL 及对应主版本的 TimescaleDB。PostgreSQL 以 18 为基线，CI 同时测试 16 和 17。除非用 `--no-redis` 启动，否则还需要 Redis。
 
 ```bash
 cp configs/config.example.yaml config.local.yaml
