@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"dash/internal/metrics"
 	"dash/internal/model"
 	alertstore "dash/internal/store/alert"
-	kitlog "github.com/Ithildur/EiluneKit/logging"
 )
 
 func (s *Service) runEvalWorker(ctx context.Context, workerID int) error {
@@ -22,8 +22,8 @@ func (s *Service) runEvalWorker(ctx context.Context, workerID int) error {
 		err := s.processServer(ctx, serverID, snapshot)
 		if err != nil {
 			s.logger.Warn(ctx, "process server alert reconcile failed", err,
-				kitlog.Int("worker", workerID),
-				kitlog.Int64("server_id", serverID),
+				slog.Int("worker", workerID),
+				slog.Int64("server_id", serverID),
 			)
 			if !waitEvalRetry(ctx) {
 				s.store.FinishDirtyServer(serverID, true)
@@ -98,7 +98,7 @@ func (s *Service) processServer(ctx context.Context, serverID int64, snapshot *m
 				delete(result.Next, transition.StateKey)
 				continue
 			}
-			s.logger.Warn(ctx, "write close transition failed", err, kitlog.Int64("server_id", serverID), kitlog.String("state_key", transition.StateKey))
+			s.logger.Warn(ctx, "write close transition failed", err, slog.Int64("server_id", serverID), slog.String("state_key", transition.StateKey))
 			continue
 		}
 		closingStateKeys[transition.StateKey] = struct{}{}
@@ -141,7 +141,7 @@ func (s *Service) processServer(ctx context.Context, serverID int64, snapshot *m
 			if errors.Is(err, alertstore.ErrAlertRuleVersionStale) {
 				continue
 			}
-			s.logger.Warn(ctx, "write open transition failed", err, kitlog.Int64("server_id", serverID), kitlog.String("state_key", transition.StateKey))
+			s.logger.Warn(ctx, "write open transition failed", err, slog.Int64("server_id", serverID), slog.String("state_key", transition.StateKey))
 			continue
 		}
 		if outcome.EventID > 0 {
@@ -156,10 +156,10 @@ func (s *Service) processServer(ctx context.Context, serverID int64, snapshot *m
 
 func (s *Service) logNotificationTargetError(ctx context.Context, err error, serverID int64, stateKey string) {
 	if errors.Is(err, errNotificationTargetsUnavailable) {
-		s.logger.Warn(ctx, "alert notification targets unavailable; deferring transition", err, kitlog.Int64("server_id", serverID), kitlog.String("state_key", stateKey))
+		s.logger.Warn(ctx, "alert notification targets unavailable; deferring transition", err, slog.Int64("server_id", serverID), slog.String("state_key", stateKey))
 		return
 	}
-	s.logger.Warn(ctx, "load alert notification targets failed; using cached notification targets", err, kitlog.Int64("server_id", serverID), kitlog.String("state_key", stateKey))
+	s.logger.Warn(ctx, "load alert notification targets failed; using cached notification targets", err, slog.Int64("server_id", serverID), slog.String("state_key", stateKey))
 }
 
 func (s *Service) flushHeartbeats(ctx context.Context, current, next map[string]RuntimeState, closingStateKeys map[string]struct{}, serverID int64) {
@@ -171,7 +171,7 @@ func (s *Service) flushHeartbeats(ctx context.Context, current, next map[string]
 		}
 		found, err := s.store.TouchOpenEvent(ctx, state.EventID, state.LastObservedAt, state.CurrentValue, state.EffectiveThreshold)
 		if err != nil {
-			s.logger.Warn(ctx, "touch firing alert failed", err, kitlog.Int64("server_id", serverID), kitlog.String("state_key", key))
+			s.logger.Warn(ctx, "touch firing alert failed", err, slog.Int64("server_id", serverID), slog.String("state_key", key))
 			continue
 		}
 		if !found {

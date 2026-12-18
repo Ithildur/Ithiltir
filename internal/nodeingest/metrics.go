@@ -4,6 +4,7 @@ package nodeingest
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/netip"
 	"strings"
 	"time"
@@ -173,7 +174,7 @@ func (h *Receiver) persistMetrics(ctx context.Context, validated *validatedMetri
 		Network:   validated.report.Metrics.Network,
 	})
 	if err != nil {
-		logger.Error(ctx, "save metrics failed", err, kitlog.String("node", validated.report.Hostname))
+		logger.Error(ctx, "save metrics failed", err, slog.String("node", validated.report.Hostname))
 		return false, unavailable(err)
 	}
 	if currentUpdated && nextIP != nil {
@@ -216,7 +217,7 @@ func (h *Receiver) metricsResponse(ctx context.Context, validated *validatedMetr
 
 	manifest, err := h.updateManifest(validated)
 	if err != nil {
-		logger.Warn(ctx, "node update manifest unavailable", err, kitlog.Int64("server_id", validated.server.ID))
+		logger.Warn(ctx, "node update manifest unavailable", err, slog.Int64("server_id", validated.server.ID))
 	} else {
 		resp.Update = manifest
 	}

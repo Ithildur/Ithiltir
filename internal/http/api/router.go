@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/netip"
 
+	kitauth "github.com/Ithildur/EiluneKit/auth"
 	authhttp "github.com/Ithildur/EiluneKit/auth/http"
 	authjwt "github.com/Ithildur/EiluneKit/auth/jwt"
 	"github.com/Ithildur/EiluneKit/http/routes"
@@ -73,7 +74,7 @@ func newAuthHandler(password string, auth authhttp.TokenManager, trustedProxies 
 	if err := config.ValidateAdminPassword(password); err != nil {
 		return nil, fmt.Errorf("api: invalid admin password: %w", err)
 	}
-	authenticator, err := authhttp.NewStaticPassword(passwordOnlyAuthUserID, password)
+	authenticator, err := kitauth.NewStaticPassword(passwordOnlyAuthUserID, password)
 	if err != nil {
 		return nil, fmt.Errorf("api: invalid admin password: %w", err)
 	}

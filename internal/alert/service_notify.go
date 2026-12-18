@@ -12,7 +12,6 @@ import (
 	"dash/internal/model"
 	"dash/internal/notify"
 	alertstore "dash/internal/store/alert"
-	kitlog "github.com/Ithildur/EiluneKit/logging"
 
 	"gorm.io/gorm"
 )
@@ -177,8 +176,8 @@ func (s *Service) failNotification(ctx context.Context, tx *alertstore.Store, it
 	failure.status = notificationFailureStatus(item.IsProbe, failure.status)
 	fields := append(
 		notificationLogFields(item),
-		kitlog.String("failure_code", failure.code),
-		kitlog.String("next_status", string(failure.status)),
+		slog.String("failure_code", failure.code),
+		slog.String("next_status", string(failure.status)),
 	)
 
 	switch failure.status {
@@ -387,12 +386,12 @@ func discardNotification(code string, err error) *notificationFailure {
 
 func notificationLogFields(item *model.AlertNotificationOutbox) []slog.Attr {
 	fields := []slog.Attr{
-		kitlog.Int64("notification_id", item.ID),
-		kitlog.Int64("channel_id", item.ChannelID),
-		kitlog.String("channel_type", string(item.ChannelType)),
+		slog.Int64("notification_id", item.ID),
+		slog.Int64("channel_id", item.ChannelID),
+		slog.String("channel_type", string(item.ChannelType)),
 	}
 	if item.EventID != nil {
-		fields = append(fields, kitlog.Int64("event_id", *item.EventID))
+		fields = append(fields, slog.Int64("event_id", *item.EventID))
 	}
 	return fields
 }

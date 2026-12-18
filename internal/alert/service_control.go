@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"dash/internal/model"
 	alertstore "dash/internal/store/alert"
-	kitlog "github.com/Ithildur/EiluneKit/logging"
 )
 
 var errInvalidControlTask = errors.New("invalid alert control task")
@@ -52,7 +52,7 @@ func (s *Service) processControlTasks(ctx context.Context) (bool, error) {
 				if failErr := s.store.FailControlTask(ctx, task.ID, err.Error()); failErr != nil {
 					return processed, fmt.Errorf("fail invalid control task %d: %w", task.ID, failErr)
 				}
-				s.logger.Warn(ctx, "control task permanently failed", err, kitlog.Int64("task_id", task.ID), kitlog.String("task_type", task.TaskType))
+				s.logger.Warn(ctx, "control task permanently failed", err, slog.Int64("task_id", task.ID), slog.String("task_type", task.TaskType))
 				continue
 			}
 			next := now.Add(controlTaskRetryDelay(task.AttemptCount))
@@ -60,7 +60,7 @@ func (s *Service) processControlTasks(ctx context.Context) (bool, error) {
 			if retryErr != nil {
 				return processed, fmt.Errorf("retry control task %d: %w", task.ID, retryErr)
 			}
-			s.logger.Warn(ctx, "control task failed", err, kitlog.Int64("task_id", task.ID), kitlog.String("task_type", task.TaskType))
+			s.logger.Warn(ctx, "control task failed", err, slog.Int64("task_id", task.ID), slog.String("task_type", task.TaskType))
 			continue
 		}
 		if err := s.store.CompleteControlTask(ctx, task.ID); err != nil {
