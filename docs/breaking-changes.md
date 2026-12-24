@@ -4,7 +4,7 @@
 
 Versions are listed newest first. Each entry identifies the client, configuration, or deployment changes required for that upgrade.
 
-## Unreleased
+## 0.5.1 (2026-12-24)
 
 ### HTTP clients
 
