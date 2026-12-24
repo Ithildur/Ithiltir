@@ -23,8 +23,7 @@ import Header from '@components/dashboard/Header';
 import ServerCard from '@components/dashboard/ServerCard';
 
 import type { ThemeDashboardSpec } from '@app-types/admin';
-import type { PreferenceProps } from '@components/dashboard/NodePreferencesForm';
-import { resolveNodeLayout } from './useNodePreferences';
+
 const NodeRows = React.lazy(() => import('@components/dashboard/NodeRows'));
 
 interface Props {
@@ -33,7 +32,7 @@ interface Props {
   onPageChange: (id: string | null) => void;
   serverViews: ServerViewModel[];
   groups: GroupView[];
-  layoutPreferences?: PreferenceProps;
+  preview?: boolean;
   isLoading?: boolean;
   canOpenHistory: boolean;
   canOpenTraffic: boolean;
@@ -43,7 +42,7 @@ export default function DashboardLayout({
   theme,
   pageID,
   onPageChange,
-  layoutPreferences,
+  preview = false,
   serverViews,
   groups,
   isLoading,
@@ -54,15 +53,13 @@ export default function DashboardLayout({
   const { t } = useI18n();
   const [searchTerm, setSearchTerm] = React.useState('');
   const [selectedGroupIds, setSelectedGroupIds] = React.useState<number[]>([]);
-  const layout = layoutPreferences
-    ? resolveNodeLayout(theme.nodes, layoutPreferences.preferences)
-    : theme.nodes;
+  const layout = theme.nodes;
   const access = {
     onPageChange,
     canOpenHistory,
     canOpenTraffic,
     canOpenPVE,
-    preview: !layoutPreferences,
+    preview,
   };
   const showSummary = theme.summary !== 'hidden' && theme.regions.includes('summary');
   const separateFilter = theme.regions.includes('group-filter') || !showSummary;
@@ -393,23 +390,19 @@ export default function DashboardLayout({
       data-width={theme.width}
       className="min-h-screen text-(--theme-fg-default) dark:text-(--theme-fg-strong) font-sans"
     >
-      <Header
-        searchTerm={searchTerm}
-        setSearchTerm={setSearchTerm}
-        layoutPreferences={layoutPreferences}
-      />
+      <Header searchTerm={searchTerm} setSearchTerm={setSearchTerm} preview={preview} />
       <main
         id="main-content"
         tabIndex={-1}
         className={`dashboard-content @container/content mx-auto flex w-full min-w-0 flex-col px-4 sm:px-6 lg:px-8 ${compact ? 'gap-2 py-5 lg:py-6' : 'gap-4 py-8'}`}
       >
         {separateFilter && !theme.regions.includes('group-filter') && filterSection}
-        {!layoutPreferences && !separateFilter && <div className="md:hidden">{filterSection}</div>}
+        {preview && !separateFilter && <div className="md:hidden">{filterSection}</div>}
         {theme.regions.map((region) => (
           <React.Fragment key={region}>{sections[region]}</React.Fragment>
         ))}
       </main>
-      {layoutPreferences && !separateFilter && groups.length > 0 && (
+      {!preview && !separateFilter && groups.length > 0 && (
         <div className="md:hidden">
           <DraggableFloatingButton storageKey="dashboard_filter_fab_pos">
             <GroupFilter

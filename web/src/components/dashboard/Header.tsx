@@ -1,7 +1,6 @@
 import React from 'react';
 import PanelsTopLeft from 'lucide-react/dist/esm/icons/panels-top-left';
-import { Modal, ModalHeader, ModalBody } from '@components/ui/Modal';
-import { NodePreferencesForm, type PreferenceProps } from './NodePreferencesForm';
+import { Modal } from '@components/ui/Modal';
 import UserRound from 'lucide-react/dist/esm/icons/user-round';
 import LogOut from 'lucide-react/dist/esm/icons/log-out';
 import Search from 'lucide-react/dist/esm/icons/search';
@@ -18,19 +17,19 @@ import { logout, useAuthStore } from '@stores/authStore';
 import { useSiteBrandStore } from '@stores/siteBrandStore';
 
 interface Props {
-  layoutPreferences?: PreferenceProps;
+  preview: boolean;
   searchTerm: string;
   setSearchTerm: (searchTerm: string) => void;
 }
 
-const Header: React.FC<Props> = ({ searchTerm, setSearchTerm, layoutPreferences }) => {
+const Header: React.FC<Props> = ({ searchTerm, setSearchTerm, preview }) => {
   const { lang, setLang, t } = useI18n();
   const isAuthenticated = useAuthStore(
     (state) => state.status === 'authenticated' && Boolean(state.accessToken),
   );
   const brand = useSiteBrandStore((state) => state.brand);
-  const [dialog, setDialog] = React.useState<'search' | 'layout' | null>(null);
-  const closeDialog = () => setDialog(null);
+  const [searchOpen, setSearchOpen] = React.useState(false);
+  const closeSearch = () => setSearchOpen(false);
   const desktopSearchInputRef = React.useRef<HTMLInputElement>(null);
   const searchProps = {
     value: searchTerm,
@@ -41,31 +40,31 @@ const Header: React.FC<Props> = ({ searchTerm, setSearchTerm, layoutPreferences 
   };
 
   React.useEffect(() => {
-    if (dialog !== 'search') return;
+    if (!searchOpen) return;
     const desktop = window.matchMedia('(min-width: 768px)');
     const closeAtDesktop = () => {
       if (!desktop.matches) return;
-      setDialog(null);
+      setSearchOpen(false);
       window.requestAnimationFrame(() => desktopSearchInputRef.current?.focus());
     };
     desktop.addEventListener('change', closeAtDesktop);
     closeAtDesktop();
     return () => desktop.removeEventListener('change', closeAtDesktop);
-  }, [dialog]);
+  }, [searchOpen]);
 
   return (
     <header className="dashboard-header sticky top-0 z-40 backdrop-blur-md bg-(--theme-surface-control) dark:bg-(--theme-bg-inset)/90 border-b border-(--theme-border-subtle) dark:border-(--theme-border-default)">
       <div className="dashboard-toolbar mx-auto flex h-16 items-center justify-between px-4 sm:px-6 lg:px-8">
         <div className="flex min-w-0 items-center gap-2">
           <div className="size-8 shrink-0 rounded-lg flex items-center justify-center">
-            {layoutPreferences ? <BrandLogo /> : <PanelsTopLeft size={24} />}
+            {preview ? <PanelsTopLeft size={24} /> : <BrandLogo />}
           </div>
           <span className="max-w-[52vw] truncate text-xl font-semibold text-(--theme-fg-default) sm:block md:max-w-md">
             {brand.topbar_text}
           </span>
         </div>
 
-        {layoutPreferences ? (
+        {!preview ? (
           <div className="dashboard-tools flex items-center gap-3">
             <div className="hidden md:flex">
               <SearchInput
@@ -77,7 +76,7 @@ const Header: React.FC<Props> = ({ searchTerm, setSearchTerm, layoutPreferences 
             </div>
             <Button
               type="button"
-              onClick={() => setDialog('search')}
+              onClick={() => setSearchOpen(true)}
               variant="icon"
               className="md:hidden"
               aria-label={t('search_placeholder')}
@@ -85,29 +84,9 @@ const Header: React.FC<Props> = ({ searchTerm, setSearchTerm, layoutPreferences 
               icon={Search}
             />
 
-            <MobilePreferencesMenu>
-              <NodePreferencesForm {...layoutPreferences} />
-            </MobilePreferencesMenu>
+            <MobilePreferencesMenu />
 
             <div className="hidden md:flex items-center gap-3">
-              <Button
-                variant="icon"
-                icon={PanelsTopLeft}
-                aria-label={t('node_layout')}
-                title={t('node_layout')}
-                onClick={() => setDialog('layout')}
-              />
-              <Modal
-                isOpen={dialog === 'layout'}
-                onClose={closeDialog}
-                maxWidth="max-w-sm"
-                ariaLabel={t('node_layout')}
-              >
-                <ModalHeader title={t('node_layout')} onClose={closeDialog} />
-                <ModalBody>
-                  <NodePreferencesForm {...layoutPreferences} />
-                </ModalBody>
-              </Modal>
               <button
                 onClick={() => setLang((l) => (l === 'zh' ? 'en' : 'zh'))}
                 className="p-2 rounded-full hover:bg-(--theme-bg-muted) dark:hover:bg-(--theme-bg-default)/30 text-(--theme-fg-default) dark:text-(--theme-fg-control-hover) transition-colors font-mono text-xs font-bold border border-transparent hover:border-(--theme-border-subtle) dark:hover:border-(--theme-border-default)/60"
@@ -171,8 +150,8 @@ const Header: React.FC<Props> = ({ searchTerm, setSearchTerm, layoutPreferences 
         )}
       </div>
       <Modal
-        isOpen={dialog === 'search'}
-        onClose={closeDialog}
+        isOpen={searchOpen}
+        onClose={closeSearch}
         ariaLabel={searchProps.placeholder}
         zIndex={60}
         maxWidth="max-w-[min(20rem,calc(100vw-3rem))]"
@@ -188,7 +167,7 @@ const Header: React.FC<Props> = ({ searchTerm, setSearchTerm, layoutPreferences 
               className="grid size-7 place-items-center rounded-full text-(--theme-fg-muted) transition-colors hover:bg-(--theme-bg-muted) hover:text-(--theme-fg-default) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--theme-focus-ring)"
               aria-label={t('common_close')}
               title={t('common_close')}
-              onClick={closeDialog}
+              onClick={closeSearch}
             >
               <X size={16} aria-hidden="true" />
             </button>

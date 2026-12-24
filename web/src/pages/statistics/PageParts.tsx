@@ -146,7 +146,7 @@ export const StatisticsHeader = ({ serverLabel }: { serverLabel: string }) => {
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="relative flex items-center gap-3">
           <MobilePreferencesMenu />
 
           <div className="hidden md:flex items-center gap-3">

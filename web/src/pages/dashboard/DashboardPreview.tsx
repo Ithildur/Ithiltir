@@ -68,6 +68,7 @@ export default function DashboardPreview({ theme }: { theme: ThemeDashboardSpec 
   const [pageID, setPageID] = useState<string | null>(null);
   return (
     <DashboardLayout
+      preview
       pageID={pageID}
       onPageChange={setPageID}
       theme={theme}

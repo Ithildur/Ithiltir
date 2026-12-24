@@ -54,7 +54,7 @@ dash pack-theme -src ./frost -out ./frost.zip
 dash pack-theme -src ./tide -out ./tide.zip
 ```
 
-可在工作台同时打开这两个源文件，切到“仪表盘”，点击节点详情检查抽屉。若要在列表内展开，将 `drawer` 换成 `expand`。若已安装的页面仍显示卡片，检查“节点布局”中是否保存了个人偏好。
+可在工作台同时打开这两个源文件，切到“仪表盘”，点击节点详情检查抽屉。若要在列表内展开，将 `drawer` 换成 `expand`。
 
 ## 布局参考
 
@@ -82,7 +82,7 @@ ZIP 根目录必须直接包含 `theme.json` 和非空的 `tokens.css`。可选�
 - `dashboard.nodes.regions` 按顺序控制卡片内容、列表字段和表格列，必须有 `identity`。可省略其他区域。默认页面顺序为 `summary`、`nodes`，节点内容顺序为 `identity`、`metrics`、`network`、`load`、`uptime`、`actions`。未知区域、重复区域以及在非网格中指定 `flip` 都会导致打包失败。
 - `page` 使用 `/?node=<id>` 显示当前可见的节点。`trend` 只记录组件挂载期间最近 24 次不同时间的采样。刷新页面或重新挂载后重新开始。
 - 在 `recipes.css` 用 `--dashboard-max-width` 调整 `contained` 宽度。窄屏下侧栏收为顶栏，表格按节点分行。
-- 访客可以在桌面顶栏的“节点布局”或手机设置中单独覆盖视图和详情方式。选择“跟随主题”恢复对应默认值。工作台始终预览主题本身。
+- 仪表盘和主题工作台都使用主题清单中的 `layout.dashboard.nodes.view` 和 `layout.dashboard.nodes.details`。
 
 ## 样式与资源
 

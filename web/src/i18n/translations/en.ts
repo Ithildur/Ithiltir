@@ -360,10 +360,6 @@ export const en = {
     'Global notifications are disabled. Dash updates will not send reminders.',
   admin_dash_update_notify_target_paused_hint:
     'All selected notification channels are paused. Dash updates will not send reminders.',
-  node_layout: 'Node layout',
-  node_view: 'Node view',
-  node_detail_mode: 'Open details',
-  node_theme_default: 'Default · {{mode}}',
   node_view_grid: 'Grid',
   node_view_list: 'List',
   node_view_table: 'Table',

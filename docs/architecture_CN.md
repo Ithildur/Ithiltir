@@ -105,7 +105,7 @@ VM 历史查询在等待节点响应时被取消，处理函数会传递 `contex
 - 浏览器在加载应用时并行预加载 `/theme/runtime.json`。服务端每次请求只解析一次当前主题包，前端同时应用布局和 CSS。首次请求失败时使用默认皮肤，刷新请求失败时保留页面已有皮肤，已保存的主题选择不变。明暗模式由 `theme` Cookie 独立控制，支持浅色、深色和跟随系统。
 - `DASH_HOME/themes/<id>` 保存安装后的 v2 主题。打包与安装共用校验逻辑。新包在临时目录准备并在写锁内替换旧目录。图片按 SHA-256 命名，解析 CSS 时根据文件名生成同源地址，只有图片请求才读取并核对图片内容。替换主题不会保留旧图片，已缓存的副本可能仍可使用。
 - 管理员 CSS 独立保存在 `DASH_HOME/themes/.overrides.json`，仅启用时通过运行时响应分发。主题包不能写入该配置。使用 `?safe-theme=1` 打开页面会绕过主题包和管理员 CSS。公开的 `/theme-studio` 使用内置默认样式，在隔离的预览文档内渲染编辑内容，草稿和本地图片留在浏览器。
-- 主题布局只选择应用内置组件和区域顺序。不同布局共用节点轮询、权限和筛选。浏览器通过 `localStorage` 的 `dashboard.nodeLayout` 保存个人视图和详情偏好，跨主题生效，不写入站点配置。趋势线在组件内保留最近 24 次采样。工作台用本地示例数据渲染同一套仪表盘。
+- 主题清单指定节点视图、详情打开方式和区域顺序。不同布局共用内置组件、节点轮询、权限和筛选。趋势线在组件内保留最近 24 次采样。工作台用本地示例数据渲染同一套仪表盘。
 - SMART、thermal 和完整 RAID 详情属于运行时状态。SMART 缓存新鲜度、helper 可用性、设备健康结果、完整 thermal 传感器 payload 以及完整 RAID 阵列/成员 payload 保存在当前快照或热点缓存，不写入 PostgreSQL 历史指标行。确认是物理盘的 SMART 温度会归约写入 `disk_physical_metrics.temp_c`，用于按设备查询历史；虚拟盘和 RAID 设备会被忽略。同一套后端判定会生成 `disk.temperature_devices`，供前端进入硬盘温度历史。thermal 会归约写入 `cpu_temp_c` 作为主机历史；完整 thermal 详情拆成独立前台字段缓存，读取前台节点视图时再组合进 JSON。
 - TCP/UDP 连接数是持久化数值指标，会写入 `tcp_conn` 和 `udp_conn`，并作为 `conn.tcp` 和 `conn.udp` 支持历史查询。systemd Linux 主机上的完整主机/netns 连接数来自 1 秒周期的 root 侧连接数缓存，因为 Node 以低权限运行；安装脚本会在存在 `cc`、`gcc` 或 `clang` 时本地编译该 helper。OpenRC 不运行该 helper，因为 BusyBox cron 无法保持 1 秒周期。缓存缺失、过期、helper 无法编译或使用 OpenRC 时，Node 使用自带连接数统计，可能缺失容器连接数据。
 - Linux PSI pressure 指标是固定数值时序数据。PSI 的 `avg10`、`avg60`、`avg300` 和 `total` 会作为可空列保存到 `server_metrics` 和 `server_current_metrics`；缺失列表示不可用，不表示 0 压力。Dashboard 持久化会忽略采集原因/状态字符串。PSI 数据只进入历史链路，不参与告警评估。

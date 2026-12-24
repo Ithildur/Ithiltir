@@ -6,6 +6,10 @@
 
 ## 0.5.1（2026-12-24）
 
+### 仪表盘
+
+已移除访客的“节点布局”设置。节点视图和详情打开方式由当前主题决定。浏览器中保存的旧布局偏好不再生效，无需手动清除。
+
 ### HTTP 客户端
 
 - `POST /api/admin/alerts/channels/telegram/mtproto/verify` 此前对验证码错误和过期都返回 `503 notify_error`。收到 `400 invalid_code` 时，提示用户重新输入验证码并沿用原 `login_id`。收到 `400 code_expired` 时，丢弃原 `login_id` 并重新获取验证码。收到 `503 notify_error` 时，保留当前登录状态以便重试。

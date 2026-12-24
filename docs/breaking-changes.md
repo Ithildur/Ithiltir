@@ -6,6 +6,10 @@ Versions are listed newest first. Each entry identifies the client, configuratio
 
 ## 0.5.1 (2026-12-24)
 
+### Dashboard
+
+The **Node layout** setting has been removed. The active theme determines the node view and detail mode. Dash ignores saved layout preferences. No browser cleanup is required.
+
 ### HTTP clients
 
 - `POST /api/admin/alerts/channels/telegram/mtproto/verify` previously returned `503 notify_error` for both incorrect and expired codes. On `400 invalid_code`, prompt for the correct code and reuse the `login_id`. On `400 code_expired`, discard the old `login_id` and request a new code. Keep the current login for retries on `503 notify_error`.

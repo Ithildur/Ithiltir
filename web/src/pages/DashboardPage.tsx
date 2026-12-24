@@ -3,7 +3,6 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useI18n } from '@i18n';
 import { useFrontMetricsPolling } from '@pages/dashboard/useFrontMetricsPolling';
 import { useUptimePolling } from '@pages/dashboard/useUptimePolling';
-import { useNodePreferences } from '@pages/dashboard/useNodePreferences';
 import { buildServerViewModel } from '@pages/dashboard/viewModel';
 import type { GroupView } from '@app-types/frontMetrics';
 import FullScreenLoader from '@components/ui/FullScreenLoader';
@@ -31,7 +30,6 @@ const DashboardPage: React.FC = () => {
     else next.delete('node');
     setParams(next, { replace: !id, state: { fromDashboard: !!id } });
   }
-  const preferences = useNodePreferences();
   const [groups, setGroups] = React.useState<GroupView[]>([]);
 
   const statisticsAccess = useStatisticsAccessStore((state) => state.load.access);
@@ -101,7 +99,6 @@ const DashboardPage: React.FC = () => {
       theme={theme}
       pageID={params.get('node')}
       onPageChange={showPage}
-      layoutPreferences={{ ...preferences, defaults: theme.nodes }}
       serverViews={serverViews}
       groups={groups}
       isLoading={isLoading}
