@@ -9,6 +9,7 @@ import (
 	"dash/internal/notify"
 	"dash/internal/store/mtlogin"
 	"github.com/Ithildur/EiluneKit/http/routes"
+	"github.com/gotd/td/tg"
 )
 
 type verifyInput struct {
@@ -42,6 +43,13 @@ func (h *handler) verifyHandler(ctx context.Context, in verifyInput) (verifyView
 
 	sessionText, passwordRequired, err := notify.VerifyCode(ctx, state.Auth, in.Code)
 	if err != nil {
+		if tg.IsPhoneCodeInvalid(err) {
+			return verifyView{}, routes.Error(http.StatusBadRequest, "invalid_code", "verification code is invalid")
+		}
+		if tg.IsPhoneCodeExpired(err) {
+			h.clearLoginState(ctx, in.LoginID)
+			return verifyView{}, routes.Error(http.StatusBadRequest, "code_expired", "verification code expired")
+		}
 		return verifyView{}, routes.Error(http.StatusServiceUnavailable, "notify_error", "failed to verify code")
 	}
 

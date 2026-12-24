@@ -12,7 +12,7 @@ import type { TelegramMtprotoLoginState } from '@components/admin/alertManager/h
 type TelegramMtprotoDraft = ChannelDrafts['telegram_mtproto'];
 
 interface Props {
-  channelId?: number;
+  needsLoginSave: boolean;
   draft: TelegramMtprotoDraft;
   login: TelegramMtprotoLoginState;
   showApiHash: boolean;
@@ -21,7 +21,7 @@ interface Props {
 }
 
 const TelegramMtprotoForm: React.FC<Props> = ({
-  channelId,
+  needsLoginSave,
   draft,
   login,
   showApiHash,
@@ -29,6 +29,13 @@ const TelegramMtprotoForm: React.FC<Props> = ({
   onPatch,
 }) => {
   const { t } = useI18n();
+
+  const handleLoginKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    if (login.canEnterCode) void login.verifyCode();
+    if (login.canEnterPassword) void login.submitPassword();
+  };
 
   return (
     <div className="space-y-6">
@@ -97,13 +104,18 @@ const TelegramMtprotoForm: React.FC<Props> = ({
             type="button"
             variant="secondary"
             className="w-full md:w-auto"
-            disabled={!channelId || login.isRequestingCode}
+            disabled={needsLoginSave || login.isPending}
             onClick={login.requestCode}
           >
             <Phone size={16} />
             {t('admin_alerts_channels_label_request_code')}
           </Button>
         </div>
+        {needsLoginSave && (
+          <p className="text-xs text-(--theme-fg-muted)" role="status">
+            {t('admin_alerts_channels_need_save')}
+          </p>
+        )}
         <div className="space-y-1.5">
           <label className="text-xs font-medium text-(--theme-fg-muted) dark:text-(--theme-fg-strong) ml-1 uppercase tracking-wider">
             {t('admin_alerts_channels_label_chat_id')}
@@ -115,11 +127,6 @@ const TelegramMtprotoForm: React.FC<Props> = ({
             className="font-mono dark:bg-(--theme-bg-inset)"
           />
         </div>
-        {login.loginId && login.loginTimeout !== null && (
-          <p className="text-xs text-(--theme-fg-muted-alt) font-mono">
-            {t('admin_alerts_channels_login_hint', { timeout: login.loginTimeout })}
-          </p>
-        )}
       </div>
 
       <div className="relative py-1">
@@ -144,6 +151,8 @@ const TelegramMtprotoForm: React.FC<Props> = ({
             </label>
             <Input
               value={login.loginCode}
+              disabled={!login.canEnterCode}
+              onKeyDown={handleLoginKeyDown}
               onChange={(event) => login.setLoginCode(event.target.value)}
               placeholder={t('admin_alerts_channels_placeholder_login_code')}
               className="font-mono dark:bg-(--theme-bg-inset)"
@@ -154,7 +163,7 @@ const TelegramMtprotoForm: React.FC<Props> = ({
             variant="ghost"
             className="w-full md:w-auto"
             onClick={login.verifyCode}
-            disabled={!login.loginId || !login.loginCode.trim() || login.isVerifyingCode}
+            disabled={!login.canEnterCode || !login.loginCode.trim()}
           >
             {t('admin_alerts_channels_label_verify_code')}
           </Button>
@@ -167,6 +176,8 @@ const TelegramMtprotoForm: React.FC<Props> = ({
             <Input
               type="password"
               value={login.twoFactorPassword}
+              disabled={!login.canEnterPassword}
+              onKeyDown={handleLoginKeyDown}
               onChange={(event) => login.setTwoFactorPassword(event.target.value)}
               placeholder={t('admin_alerts_channels_placeholder_2fa')}
               className="font-mono dark:bg-(--theme-bg-inset)"
@@ -177,11 +188,7 @@ const TelegramMtprotoForm: React.FC<Props> = ({
             variant="secondary"
             className="w-full md:w-auto"
             onClick={login.submitPassword}
-            disabled={
-              !login.passwordRequired ||
-              !login.twoFactorPassword.trim() ||
-              login.isSubmittingPassword
-            }
+            disabled={!login.canEnterPassword || !login.twoFactorPassword.trim()}
           >
             {t('admin_alerts_channels_label_submit_password')}
           </Button>

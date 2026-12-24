@@ -310,6 +310,7 @@ Guest Agent IP 通过可选 `ips` 数组返回，每台 VM 最多 1024 个不重
 - `POST /api/admin/alerts/channels/telegram/mtproto/code` 成功时返回 `login_id` 和可选的 `timeout`（秒）。未返回 `timeout` 时，仍可用 `login_id` 提交验证码。
 - `POST /api/admin/alerts/channels/telegram/mtproto/verify` 在登录完成时返回 `204`，无响应体。需要二次验证时返回 `200` 和 `{"password_required":true}`，客户端继续向 `/password` 提交密码。
 - `/verify` 要求提交 `login_id` 和 `code`。任一字段缺失或去除首尾空白后为空时返回 `400 invalid_fields`。`login_id` 不存在或已过期时返回 `404 not_found`。
+- 验证码错误时返回 `400 invalid_code`，可用原 `login_id` 重新提交正确的验证码。验证码过期时返回 `400 code_expired`，原 `login_id` 失效，必须重新调用 `/code` 发起登录。验证服务故障返回 `503 notify_error`，可保留验证码和 `login_id` 重试。
 - `/telegram/mtproto/code`、`/verify` 和 `/password` 的 MTProto 登录状态故障返回 `503 login_state_error`。完成登录时只修改发起流程时对应渠道 revision 的 session；渠道被并发替换时，`/verify` 或 `/password` 返回 `409 channel_changed`，必须重新开始登录。
 - 删除渠道会同时将其从告警设置中移除，并丢弃该渠道尚未发送的通知。
 

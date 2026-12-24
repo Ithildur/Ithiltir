@@ -2,6 +2,7 @@ package mtlogin
 
 import (
 	"context"
+	"maps"
 	"time"
 )
 
@@ -10,23 +11,26 @@ func (s *Store) SetMTProtoLogin(_ context.Context, id string, raw []byte, ttl ti
 		return nil
 	}
 	s.mem.mtprotoMu.Lock()
+	now := time.Now().UTC()
+	maps.DeleteFunc(s.mem.mtproto, func(_ string, entry mtprotoEntry) bool {
+		return !entry.expiresAt.After(now)
+	})
 	s.mem.mtproto[id] = mtprotoEntry{
 		raw:       append([]byte(nil), raw...),
-		expiresAt: time.Now().UTC().Add(ttl),
+		expiresAt: now.Add(ttl),
 	}
 	s.mem.mtprotoMu.Unlock()
 	return nil
 }
 
 func (s *Store) GetMTProtoLogin(_ context.Context, id string) ([]byte, error) {
-	now := time.Now().UTC()
 	s.mem.mtprotoMu.Lock()
 	defer s.mem.mtprotoMu.Unlock()
 	item, ok := s.mem.mtproto[id]
 	if !ok {
 		return nil, nil
 	}
-	if !item.expiresAt.After(now) {
+	if !item.expiresAt.After(time.Now()) {
 		delete(s.mem.mtproto, id)
 		return nil, nil
 	}

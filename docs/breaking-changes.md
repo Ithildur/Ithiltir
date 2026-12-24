@@ -8,6 +8,7 @@ Versions are listed newest first. Each entry identifies the client, configuratio
 
 ### HTTP clients
 
+- `POST /api/admin/alerts/channels/telegram/mtproto/verify` previously returned `503 notify_error` for both incorrect and expired codes. On `400 invalid_code`, prompt for the correct code and reuse the `login_id`. On `400 code_expired`, discard the old `login_id` and request a new code. Keep the current login for retries on `503 notify_error`.
 - `POST /api/node/static` still returns HTTP 200 on success. The body changes from plain text `ok` to the JSON object `{}`. Custom clients should check the status code. Existing Ithiltir-node clients need no changes.
 - Endpoints that require a JSON object reject a top-level `null`. At login, `null` returns `400 invalid_json` and `{}` returns `400 invalid_persistence`. Numeric range checks on path and query parameters run before the request body is decoded.
 - Send each declared query parameter only once. Malformed query strings and repeated parameters now return HTTP 400. Omit unused optional integers such as `server_id` and `limit` on alert event queries. Empty integer values and surrounding whitespace are rejected.

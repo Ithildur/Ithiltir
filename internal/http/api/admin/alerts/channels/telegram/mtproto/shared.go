@@ -49,7 +49,7 @@ func sessionUpdateError(err error) error {
 func (h *handler) clearLoginState(ctx context.Context, loginID string) {
 	if err := h.login.Delete(ctx, loginID); err != nil {
 		h.logger.Warn(ctx,
-			"failed to clear completed MTProto login state",
+			"failed to clear MTProto login state",
 			err,
 			slog.String("login_id", loginID),
 		)

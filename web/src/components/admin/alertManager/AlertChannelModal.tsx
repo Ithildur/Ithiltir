@@ -12,7 +12,7 @@ import { Modal, ModalBody, ModalFooter, ModalHeader } from '@components/ui/Modal
 import Select from '@components/ui/Select';
 import { useI18n } from '@i18n';
 import type { AlertChannelLanguage, AlertChannelType, AlertTelegramMode } from '@app-types/admin';
-import type { AlertChannelForm } from './alertChannelForm';
+import { matchesMtprotoLogin, type AlertChannelForm } from './alertChannelForm';
 import EmailChannelForm from './channelForms/EmailChannelForm';
 import TelegramBotForm from './channelForms/TelegramBotForm';
 import TelegramMtprotoForm from './channelForms/TelegramMtprotoForm';
@@ -69,9 +69,12 @@ const AlertChannelModal: React.FC<Props> = ({
     sourceKey: `${mode}:${channelId ?? 'new'}`,
     initialForm,
   });
+  const needsLoginSave =
+    form.kind === 'telegram_mtproto' &&
+    (!channelId || !matchesMtprotoLogin(form.drafts.telegram_mtproto, initialForm));
   const telegramLogin = useTelegramMtprotoLogin({
     isOpen,
-    channelId,
+    channelId: needsLoginSave ? undefined : channelId,
     channelType: form.channelType,
     telegramMode: form.telegramMode,
   });
@@ -203,7 +206,7 @@ const AlertChannelModal: React.FC<Props> = ({
                 />
               ) : (
                 <TelegramMtprotoForm
-                  channelId={channelId}
+                  needsLoginSave={needsLoginSave}
                   draft={form.drafts.telegram_mtproto}
                   login={telegramLogin}
                   showApiHash={form.visibleSecrets.apiHash}
@@ -238,7 +241,7 @@ const AlertChannelModal: React.FC<Props> = ({
             variant="secondary"
             icon={FlaskConical}
             onClick={telegramLogin.testConnection}
-            disabled={telegramLogin.isTesting}
+            disabled={telegramLogin.isPending || needsLoginSave}
           >
             {t('admin_alerts_channels_button_test')}
           </Button>

@@ -69,6 +69,15 @@ const parseInteger = (value: string, min: number, max = Number.MAX_SAFE_INTEGER)
   return parsed;
 };
 
+export const matchesMtprotoLogin = (
+  draft: ChannelDrafts['telegram_mtproto'],
+  saved?: AlertChannelForm,
+) =>
+  saved?.kind === 'telegram_mtproto' &&
+  parseInteger(draft.apiId, 1) === parseInteger(saved.apiId, 1) &&
+  draft.apiHash === '' &&
+  draft.phoneNumber.trim() === saved.phoneNumber;
+
 const splitRecipients = (value: string): string[] =>
   value
     .split(/[\n,\uFF0C]/)

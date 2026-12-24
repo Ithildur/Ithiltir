@@ -3,6 +3,7 @@ import { useI18n } from '@i18n';
 import type { AlertChannelType, AlertTelegramMode } from '@app-types/admin';
 import { pushTopBanner } from '@runtime/topBannerRuntime';
 import { useApiErrorHandler } from '@hooks/useApiErrorHandler';
+import { ApiError } from '@lib/api';
 import {
   pingAlertMtproto,
   requestAlertMtprotoCode,
@@ -26,7 +27,6 @@ type LoginState = {
   connectionStatus: ConnectionStatus;
   connectionReason: string | null;
   loginId: string | null;
-  loginTimeout: number | null;
   loginCode: string;
   twoFactorPassword: string;
   passwordRequired: boolean;
@@ -37,7 +37,6 @@ const initialLoginState: LoginState = {
   connectionStatus: 'unknown',
   connectionReason: null,
   loginId: null,
-  loginTimeout: null,
   loginCode: '',
   twoFactorPassword: '',
   passwordRequired: false,
@@ -62,7 +61,6 @@ export const useTelegramMtprotoLogin = ({
     connectionStatus,
     connectionReason,
     loginId,
-    loginTimeout,
     loginCode,
     twoFactorPassword,
     passwordRequired,
@@ -130,29 +128,58 @@ export const useTelegramMtprotoLogin = ({
     setState((current) => ({ ...current, twoFactorPassword: value }));
   }, []);
 
+  const handleLoginError = React.useCallback(
+    (scope: LoginScope, error: unknown, fallback: string) => {
+      if (!isCurrentScope(scope)) return;
+      if (loginId && error instanceof ApiError) {
+        if (error.status === 400 && error.code === 'invalid_code') {
+          setState((current) => ({ ...current, loginCode: '' }));
+          pushTopBanner(t('admin_alerts_channels_code_invalid'), { tone: 'warning' });
+          return;
+        }
+        if (
+          pendingRef.current === 'verify_code' &&
+          error.status === 503 &&
+          error.code === 'notify_error'
+        ) {
+          pushTopBanner(fallback, { tone: 'error' });
+          return;
+        }
+        const expired = error.status === 400 && error.code === 'code_expired';
+        if (
+          expired ||
+          (error.status === 404 && error.code === 'not_found') ||
+          (error.status === 409 && error.code === 'channel_changed')
+        ) {
+          setState(initialLoginState);
+          const message = expired
+            ? 'admin_alerts_channels_code_expired'
+            : 'admin_alerts_channels_login_restart';
+          pushTopBanner(t(message), { tone: 'warning' });
+          return;
+        }
+      }
+      apiError(error, fallback);
+    },
+    [apiError, isCurrentScope, loginId, t],
+  );
+
   const requestCode = React.useCallback(async () => {
     const id = requireChannelId();
     if (!id) return;
     const scope = beginPending('request_code');
     if (!scope) return;
     try {
-      const data = await requestAlertMtprotoCode(id);
+      const { login_id: nextLoginId } = await requestAlertMtprotoCode(id);
       if (!isCurrentScope(scope)) return;
-      setState((current) => ({
-        ...current,
-        loginId: data.login_id,
-        loginTimeout: data.timeout,
-        passwordRequired: false,
-      }));
+      setState({ ...initialLoginState, loginId: nextLoginId });
       pushTopBanner(t('admin_alerts_channels_request_code_success'), { tone: 'info' });
     } catch (error) {
-      if (isCurrentScope(scope)) {
-        apiError(error, t('admin_alerts_channels_request_code_failed'));
-      }
+      handleLoginError(scope, error, t('admin_alerts_channels_request_code_failed'));
     } finally {
       finishPending(scope, 'request_code');
     }
-  }, [apiError, beginPending, finishPending, isCurrentScope, requireChannelId, t]);
+  }, [beginPending, finishPending, handleLoginError, isCurrentScope, requireChannelId, t]);
 
   const verifyCode = React.useCallback(async () => {
     const code = loginCode.trim();
@@ -165,25 +192,23 @@ export const useTelegramMtprotoLogin = ({
         code,
       });
       if (!isCurrentScope(scope)) return;
-      const nextPasswordRequired = response !== undefined && response.password_required === true;
-      setState((current) => ({ ...current, passwordRequired: nextPasswordRequired }));
-      if (nextPasswordRequired) {
+      if (response?.password_required) {
+        setState((current) => ({ ...current, loginCode: '', passwordRequired: true }));
         pushTopBanner(t('admin_alerts_channels_password_required'), { tone: 'warning' });
       } else {
+        setState(initialLoginState);
         pushTopBanner(t('admin_alerts_channels_verify_code_success'), { tone: 'info' });
       }
     } catch (error) {
-      if (isCurrentScope(scope)) {
-        apiError(error, t('admin_alerts_channels_verify_code_failed'));
-      }
+      handleLoginError(scope, error, t('admin_alerts_channels_verify_code_failed'));
     } finally {
       finishPending(scope, 'verify_code');
     }
-  }, [apiError, beginPending, finishPending, isCurrentScope, loginCode, loginId, t]);
+  }, [beginPending, finishPending, handleLoginError, isCurrentScope, loginCode, loginId, t]);
 
   const submitPassword = React.useCallback(async () => {
     const password = twoFactorPassword;
-    if (!loginId || password.length === 0) return;
+    if (!loginId || !password.trim()) return;
     const scope = beginPending('submit_password');
     if (!scope) return;
     try {
@@ -192,16 +217,22 @@ export const useTelegramMtprotoLogin = ({
         password,
       });
       if (!isCurrentScope(scope)) return;
-      setState((current) => ({ ...current, passwordRequired: false }));
+      setState(initialLoginState);
       pushTopBanner(t('admin_alerts_channels_password_submit_success'), { tone: 'info' });
     } catch (error) {
-      if (isCurrentScope(scope)) {
-        apiError(error, t('admin_alerts_channels_password_submit_failed'));
-      }
+      handleLoginError(scope, error, t('admin_alerts_channels_password_submit_failed'));
     } finally {
       finishPending(scope, 'submit_password');
     }
-  }, [apiError, beginPending, finishPending, isCurrentScope, loginId, t, twoFactorPassword]);
+  }, [
+    beginPending,
+    finishPending,
+    handleLoginError,
+    isCurrentScope,
+    loginId,
+    t,
+    twoFactorPassword,
+  ]);
 
   const testConnection = React.useCallback(async () => {
     const id = requireChannelId();
@@ -229,17 +260,15 @@ export const useTelegramMtprotoLogin = ({
         pushTopBanner(t('admin_alerts_channels_test_success'), { tone: 'info' });
       }
     } catch (error) {
-      if (isCurrentScope(scope)) {
-        apiError(error, t('admin_alerts_channels_test_failed'));
-      }
+      handleLoginError(scope, error, t('admin_alerts_channels_test_failed'));
     } finally {
       finishPending(scope, 'test');
     }
   }, [
-    apiError,
     beginPending,
     channelType,
     finishPending,
+    handleLoginError,
     isCurrentScope,
     requireChannelId,
     t,
@@ -266,17 +295,13 @@ export const useTelegramMtprotoLogin = ({
         : 'bg-(--theme-fg-warning) shadow-[0_0_6px] shadow-(color:--theme-fg-warning)/60';
 
   return {
-    loginId,
-    loginTimeout,
     loginCode,
     setLoginCode,
     twoFactorPassword,
     setTwoFactorPassword,
-    passwordRequired,
-    isRequestingCode: pending === 'request_code',
-    isVerifyingCode: pending === 'verify_code',
-    isSubmittingPassword: pending === 'submit_password',
-    isTesting: pending === 'test',
+    canEnterCode: !!loginId && !passwordRequired && !pending,
+    canEnterPassword: passwordRequired && !pending,
+    isPending: pending !== null,
     connectionStatus,
     connectionReason,
     connectionLabel,

@@ -284,7 +284,7 @@ export const deleteAlertChannel = (id: number) =>
 
 interface AlertMtprotoCodeResult {
   login_id: string;
-  timeout: number;
+  timeout?: number;
 }
 
 interface AlertMtprotoVerifyResult {

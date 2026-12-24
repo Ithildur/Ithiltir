@@ -305,6 +305,7 @@ The dashboard PVE system icon links to `/pve/{id}` for authorized viewers. Guest
 - `POST /api/admin/alerts/channels/telegram/mtproto/code` returns `login_id` and an optional `timeout` in seconds. Clients can submit the verification code with `login_id` even when `timeout` is absent.
 - `POST /api/admin/alerts/channels/telegram/mtproto/verify` returns `204` with no body when login completes. If a second-factor password is required, it returns `200` with `{"password_required":true}`. Submit the password to `/password`.
 - `/verify` requires a nonblank `login_id` and `code`. A missing or blank field returns `400 invalid_fields`. An unknown or expired `login_id` returns `404 not_found`.
+- An incorrect verification code returns `400 invalid_code`. Submit the corrected code with the same `login_id`. An expired code returns `400 code_expired` and invalidates the `login_id`. Call `/code` again to start a new login. If verification fails with `503 notify_error`, keep the code and `login_id` for a retry.
 - MTProto login state failures from `/telegram/mtproto/code`, `/verify`, and `/password` return `503 login_state_error`. Finishing login patches only the session of the channel revision that started the flow; if the channel was replaced concurrently, `/verify` or `/password` returns `409 channel_changed` and the login must be restarted.
 - Deleting a channel removes it from alert settings and discards its unsent notifications.
 

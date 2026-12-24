@@ -8,6 +8,7 @@
 
 ### HTTP 客户端
 
+- `POST /api/admin/alerts/channels/telegram/mtproto/verify` 此前对验证码错误和过期都返回 `503 notify_error`。收到 `400 invalid_code` 时，提示用户重新输入验证码并沿用原 `login_id`。收到 `400 code_expired` 时，丢弃原 `login_id` 并重新获取验证码。收到 `503 notify_error` 时，保留当前登录状态以便重试。
 - `POST /api/node/static` 成功时仍返回 HTTP 200，响应体由纯文本 `ok` 改为 JSON 对象 `{}`。自定义客户端应按状态码判断成功。现有 Ithiltir-node 无需调整。
 - 需要 JSON 对象的接口拒绝顶层 `null`。登录时提交 `null` 返回 `400 invalid_json`，提交 `{}` 返回 `400 invalid_persistence`。路径和查询参数的数值范围在解码请求体前校验。
 - 每个已声明的查询参数只传一次。查询串格式错误或参数重复会返回 HTTP 400。可选整数参数不用时应省略，例如告警事件的 `server_id` 和 `limit`。空值和带前后空格的整数会被拒绝。
