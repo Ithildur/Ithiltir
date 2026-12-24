@@ -6,15 +6,13 @@ import (
 	"net/http"
 
 	"dash/internal/config"
-	"dash/internal/http/httperr"
-	"dash/internal/http/request"
-	"github.com/Ithildur/EiluneKit/http/middleware"
 	"github.com/Ithildur/EiluneKit/http/routes"
 
 	"gorm.io/gorm"
 )
 
 type updateInput struct {
+	ID     int64   `path:"id" min:"1"`
 	Name   *string `json:"name"`
 	Remark *string `json:"remark"`
 }
@@ -24,46 +22,30 @@ func updateRoute(r *routes.Blueprint, h *handler) {
 		"/{id}",
 		"Update group",
 		h.updateHandler,
-		routes.Use(middleware.RequireJSONBody),
 	)
 }
 
-func (h *handler) updateHandler(w http.ResponseWriter, r *http.Request, rawID string) {
-	id, err := request.ParseIDInt64(rawID)
-	if err != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_id", "invalid id")
-		return
-	}
-
-	var in updateInput
-	if ok := request.DecodeJSONOrWriteError(w, r, &in); !ok {
-		return
-	}
-
+func (h *handler) updateHandler(ctx context.Context, in updateInput) (struct{}, error) {
 	updates, hasUpdates, validationErr := updatesFromInput(in)
 	if validationErr != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", validationErr.Error())
-		return
+		return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_fields", validationErr.Error())
 	}
 	if !hasUpdates {
-		httperr.Write(w, http.StatusBadRequest, "no_fields", "no fields to update")
-		return
+		return struct{}{}, routes.Error(http.StatusBadRequest, "no_fields", "no fields to update")
 	}
 
-	dbCtx, cancel := context.WithTimeout(r.Context(), config.PGWriteTimeout)
+	dbCtx, cancel := context.WithTimeout(ctx, config.PGWriteTimeout)
 	defer cancel()
-	err = h.store.UpdateGroup(dbCtx, id, updates)
+	err := h.store.UpdateGroup(dbCtx, in.ID, updates)
 	cancel()
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			httperr.Write(w, http.StatusNotFound, "not_found", "group not found")
-			return
+			return struct{}{}, routes.Error(http.StatusNotFound, "not_found", "group not found")
 		}
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to update group")
-		return
+		return struct{}{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to update group")
 	}
 
-	w.WriteHeader(http.StatusNoContent)
+	return struct{}{}, nil
 }
 
 func updatesFromInput(in updateInput) (map[string]any, bool, error) {

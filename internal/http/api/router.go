@@ -57,8 +57,10 @@ func Router(cfg *config.Config, deps Dependencies) (*routes.Blueprint, error) {
 		return nil, fmt.Errorf("api: build optional bearer middleware: %w", err)
 	}
 
-	r := routes.NewBlueprint()
-	r.Add(authHandler.Routes()...)
+	// Keep Kit's authentication error codes independent of Dash's binding errors.
+	root := routes.NewBlueprint()
+	root.Add(authHandler.Routes()...)
+	r := routes.NewBlueprint(routes.DefaultBindingErrorMapper(bindingError))
 	r.Include("/version", versionapi.Router())
 	r.Include("/admin", adminapi.Router(deps.Stores, cfg, deps.Theme, deps.TrafficRebuild, deps.DashUpdate, deps.NodeSessions), routes.IncludeAuth(routes.AuthRequired), routes.IncludeMiddleware(bearer))
 	// Node handlers authenticate X-Node-Secret independently of bearer sessions.
@@ -67,7 +69,19 @@ func Router(cfg *config.Config, deps Dependencies) (*routes.Blueprint, error) {
 	r.Include("/metrics", metricsapi.Router(deps.Stores, cfg.App.EffectiveLocation(), optionalBearer))
 	r.Include("/statistics", statisticsapi.Router(deps.Stores, cfg.App.EffectiveLocation(), bearer, optionalBearer))
 	r.Include("/virt", virtapi.Router(deps.Stores, deps.NodeSessions), routes.IncludeAuth(routes.AuthOptional), routes.IncludeMiddleware(optionalBearer))
-	return r, nil
+	root.Add(r.Routes()...)
+	return root, nil
+}
+
+func bindingError(_ *http.Request, f routes.BindingError) error {
+	switch {
+	case f.Source == routes.SourcePath && f.Name == "id":
+		return routes.Error(http.StatusBadRequest, "invalid_id", "invalid id")
+	case f.Kind == routes.InvalidJSON || f.Source == routes.SourceQuery:
+		return routes.Error(http.StatusBadRequest, "invalid_request", "invalid request")
+	default:
+		return nil
+	}
 }
 
 func newAuthHandler(password string, auth authhttp.TokenManager, trustedProxies []netip.Prefix) (*authhttp.Handler, error) {

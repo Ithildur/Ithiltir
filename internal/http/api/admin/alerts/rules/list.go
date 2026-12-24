@@ -1,13 +1,12 @@
 package rules
 
 import (
+	"context"
 	"net/http"
 	"time"
 
-	"dash/internal/http/httperr"
 	"dash/internal/infra"
 	alertstore "dash/internal/store/alert"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -39,15 +38,13 @@ func listRoute(r *routes.Blueprint, h *handler) {
 	)
 }
 
-func (h *handler) listHandler(w http.ResponseWriter, r *http.Request) {
-
-	items, err := infra.WithPGReadTimeout(r.Context(), h.store.ListRules)
+func (h *handler) listHandler(ctx context.Context, _ struct{}) ([]ruleView, error) {
+	items, err := infra.WithPGReadTimeout(ctx, h.store.ListRules)
 	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch rules")
-		return
+		return nil, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to fetch rules")
 	}
 
-	response.WriteJSON(w, http.StatusOK, buildList(items))
+	return buildList(items), nil
 }
 
 func buildList(items []alertstore.AlertRuleItem) []ruleView {

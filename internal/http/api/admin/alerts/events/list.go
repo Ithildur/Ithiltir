@@ -1,18 +1,16 @@
 package events
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
-	"dash/internal/http/httperr"
 	"dash/internal/infra"
 	alertstore "dash/internal/store/alert"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -48,6 +46,16 @@ type eventView struct {
 	Message            *string  `json:"message,omitzero"`
 }
 
+type listRequest struct {
+	Status   string `query:"status"`
+	ServerID int64  `query:"server_id" min:"1"`
+	Limit    int    `query:"limit" min:"1"`
+	From     string `query:"from"`
+	To       string `query:"to"`
+	Cursor   string `query:"cursor"`
+	Metric   string `query:"metric"`
+}
+
 func listRoute(r *routes.Blueprint, h *handler) {
 	r.Get(
 		"/",
@@ -61,22 +69,19 @@ func listRoute(r *routes.Blueprint, h *handler) {
 	)
 }
 
-func (h *handler) listHandler(w http.ResponseWriter, r *http.Request) {
-
-	query, err := parseListQuery(r.URL.Query())
+func (h *handler) listHandler(ctx context.Context, req listRequest) (listView, error) {
+	query, err := parseListQuery(req)
 	if err != nil {
-		httperr.TryWrite(w, httperr.InvalidRequest(err))
-		return
+		return listView{}, routes.Error(http.StatusBadRequest, "invalid_request", "invalid request")
 	}
 
-	items, err := infra.WithPGReadTimeout(r.Context(), func(c context.Context) ([]alertstore.AlertEventItem, error) {
+	items, err := infra.WithPGReadTimeout(ctx, func(c context.Context) ([]alertstore.AlertEventItem, error) {
 		storeQuery := query
 		storeQuery.Limit = query.Limit + 1
 		return h.alerts.ListEvents(c, storeQuery)
 	})
 	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch alert events")
-		return
+		return listView{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to fetch alert events")
 	}
 
 	hasMore := len(items) > query.Limit
@@ -90,35 +95,27 @@ func (h *handler) listHandler(w http.ResponseWriter, r *http.Request) {
 		nextCursor = &cursor
 	}
 
-	response.WriteJSON(w, http.StatusOK, listView{
+	return listView{
 		Items:      eventViews(items),
 		NextCursor: nextCursor,
 		HasMore:    hasMore,
-	})
+	}, nil
 }
 
-func parseListQuery(q url.Values) (alertstore.AlertEventQuery, error) {
-	status, err := parseStatus(q.Get("status"))
+func parseListQuery(q listRequest) (alertstore.AlertEventQuery, error) {
+	status, err := parseStatus(q.Status)
 	if err != nil {
 		return alertstore.AlertEventQuery{}, err
 	}
-	serverID, err := parseOptionalServerID(q.Get("server_id"))
-	if err != nil {
-		return alertstore.AlertEventQuery{}, err
-	}
-	limit, err := parseLimit(q.Get("limit"))
-	if err != nil {
-		return alertstore.AlertEventQuery{}, err
-	}
-	from, err := parseTimeParam(q.Get("from"))
+	from, err := parseTimeParam(q.From)
 	if err != nil {
 		return alertstore.AlertEventQuery{}, errors.New("invalid from")
 	}
-	to, err := parseTimeParam(q.Get("to"))
+	to, err := parseTimeParam(q.To)
 	if err != nil {
 		return alertstore.AlertEventQuery{}, errors.New("invalid to")
 	}
-	cursor, err := parseEventCursor(q.Get("cursor"))
+	cursor, err := parseEventCursor(q.Cursor)
 	if err != nil {
 		return alertstore.AlertEventQuery{}, err
 	}
@@ -127,13 +124,13 @@ func parseListQuery(q url.Values) (alertstore.AlertEventQuery, error) {
 	}
 
 	return alertstore.AlertEventQuery{
-		ServerID: serverID,
+		ServerID: q.ServerID,
 		Status:   status,
-		Metric:   strings.TrimSpace(q.Get("metric")),
+		Metric:   strings.TrimSpace(q.Metric),
 		From:     from,
 		To:       to,
 		Cursor:   cursor,
-		Limit:    limit,
+		Limit:    min(cmp.Or(q.Limit, defaultEventLimit), maxEventLimit),
 	}, nil
 }
 
@@ -148,33 +145,6 @@ func parseStatus(raw string) (alertstore.EventStatus, error) {
 	default:
 		return "", errors.New("invalid status")
 	}
-}
-
-func parseOptionalServerID(raw string) (int64, error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return 0, nil
-	}
-	id, err := strconv.ParseInt(raw, 10, 64)
-	if err == nil && id > 0 {
-		return id, nil
-	}
-	return 0, errors.New("invalid server_id")
-}
-
-func parseLimit(raw string) (int, error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return defaultEventLimit, nil
-	}
-	limit, err := strconv.Atoi(raw)
-	if err != nil || limit <= 0 {
-		return 0, errors.New("invalid limit")
-	}
-	if limit > maxEventLimit {
-		return maxEventLimit, nil
-	}
-	return limit, nil
 }
 
 func parseTimeParam(raw string) (*time.Time, error) {

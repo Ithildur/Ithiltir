@@ -1,12 +1,11 @@
 package groups
 
 import (
+	"context"
 	"net/http"
 
-	"dash/internal/http/httperr"
 	"dash/internal/infra"
 	nodestore "dash/internal/store/node"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -23,16 +22,15 @@ func listRoute(r *routes.Blueprint, h *handler) {
 	)
 }
 
-func (h *handler) listHandler(w http.ResponseWriter, r *http.Request) {
-	groups, err := infra.WithPGReadTimeout(r.Context(), h.store.GroupsWithCounts)
+func (h *handler) listHandler(ctx context.Context, _ struct{}) ([]nodestore.GroupItem, error) {
+	groups, err := infra.WithPGReadTimeout(ctx, h.store.GroupsWithCounts)
 	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch groups")
-		return
+		return nil, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to fetch groups")
 	}
 
 	if groups == nil {
 		groups = make([]nodestore.GroupItem, 0)
 	}
 
-	response.WriteJSON(w, http.StatusOK, groups)
+	return groups, nil
 }

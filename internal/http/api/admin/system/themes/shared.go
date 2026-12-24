@@ -2,13 +2,15 @@ package themes
 
 import (
 	"context"
-	"net/http"
 	"time"
 
 	"dash/internal/config"
-	"dash/internal/http/httperr"
 	themefs "dash/internal/theme"
 )
+
+type themeRequest struct {
+	ID string `path:"id"`
+}
 
 type packageView struct {
 	themefs.Manifest
@@ -33,10 +35,6 @@ func (h *handler) saveActiveThemeID(ctx context.Context, id string) error {
 	dbCtx, cancel := context.WithTimeout(ctx, config.PGWriteTimeout)
 	defer cancel()
 	return themefs.SaveActiveID(dbCtx, h.store, id)
-}
-
-func writeInvalidPackage(w http.ResponseWriter, err error) {
-	httperr.Write(w, http.StatusBadRequest, "invalid_theme_package", err.Error())
 }
 
 func unavailableView(id string) packageView {

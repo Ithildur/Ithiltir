@@ -4,6 +4,20 @@
 
 Versions are listed newest first. Each entry identifies the client, configuration, or deployment changes required for that upgrade.
 
+## Unreleased
+
+### HTTP clients
+
+- `POST /api/node/static` still returns HTTP 200 on success. The body changes from plain text `ok` to the JSON object `{}`. Custom clients should check the status code. Existing Ithiltir-node clients need no changes.
+- Endpoints that require a JSON object reject a top-level `null`. At login, `null` returns `400 invalid_json` and `{}` returns `400 invalid_persistence`. Numeric range checks on path and query parameters run before the request body is decoded.
+- Send each declared query parameter only once. Malformed query strings and repeated parameters now return HTTP 400. Omit unused optional integers such as `server_id` and `limit` on alert event queries. Empty integer values and surrounding whitespace are rejected.
+- The 404 response from `GET /theme/active.json` and the 503 response from `GET /theme/runtime.json` now contain JSON error objects. Check the status or the `code` field (`not_found` and `theme_unavailable`, respectively).
+- Only failed initial authentication checks count toward the node HTTP rate limit. If a secret expires or is revoked during a metrics or VM snapshot request, the write-time check returns `401 unauthorized` even when the initial authentication limit is exhausted.
+
+### Source integrations
+
+Extensions that use the Kit Go API directly should follow the [EiluneKit v0.6.0-beta.1 breaking changes](https://github.com/Ithildur/EiluneKit/blob/v0.6.0-beta.1/CHANGELOG.md#breaking).
+
 ## 0.5.0 (2026-12-17)
 
 Before upgrading from `0.4.2`, back up PostgreSQL and your configuration files. Save the existing `configs/notify-config.key` separately. On managed installations, `dash update` applies migration `0018` automatically. For manual deployments, stop the old process, run the new `dash migrate` with the original `DASH_HOME`, then start the new Dash.

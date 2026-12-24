@@ -4,6 +4,20 @@
 
 按版本从新到旧列出升级时需要调整的客户端、配置和部署脚本。
 
+## 未发布
+
+### HTTP 客户端
+
+- `POST /api/node/static` 成功时仍返回 HTTP 200，响应体由纯文本 `ok` 改为 JSON 对象 `{}`。自定义客户端应按状态码判断成功。现有 Ithiltir-node 无需调整。
+- 需要 JSON 对象的接口拒绝顶层 `null`。登录时提交 `null` 返回 `400 invalid_json`，提交 `{}` 返回 `400 invalid_persistence`。路径和查询参数的数值范围在解码请求体前校验。
+- 每个已声明的查询参数只传一次。查询串格式错误或参数重复会返回 HTTP 400。可选整数参数不用时应省略，例如告警事件的 `server_id` 和 `limit`。空值和带前后空格的整数会被拒绝。
+- `GET /theme/active.json` 的 404 和 `GET /theme/runtime.json` 的 503 现在返回 JSON 错误对象。按状态码或 `code` 字段处理错误，分别为 `not_found` 和 `theme_unavailable`。
+- 节点 HTTP 接口仅对入口鉴权失败限流。若密钥在接收请求后失效，指标和 VM 快照写入复核失败返回 `401 unauthorized`，即使入口限额已耗尽也不会返回 429。
+
+### 源码集成
+
+直接使用 Kit Go API 的扩展请参阅 [EiluneKit v0.6.0-beta.1 破坏性变更](https://github.com/Ithildur/EiluneKit/blob/v0.6.0-beta.1/CHANGELOG.md#breaking)。
+
 ## 0.5.0（2026-12-17）
 
 从 `0.4.2` 升级前，备份 PostgreSQL 和配置文件，单独保存已有的 `configs/notify-config.key`。受管安装执行 `dash update` 时自动应用迁移 `0018`。手工部署先停止旧进程，在原 `DASH_HOME` 下用新版 `dash migrate` 完成迁移，再启动新版 Dash。

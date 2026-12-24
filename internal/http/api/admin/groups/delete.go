@@ -6,7 +6,6 @@ import (
 	"net/http"
 
 	"dash/internal/config"
-	"dash/internal/http/httperr"
 	"dash/internal/http/request"
 	"github.com/Ithildur/EiluneKit/http/routes"
 
@@ -21,30 +20,22 @@ func deleteRoute(r *routes.Blueprint, h *handler) {
 	)
 }
 
-func (h *handler) deleteHandler(w http.ResponseWriter, r *http.Request, rawID string) {
-	id, err := request.ParseIDInt64(rawID)
-	if err != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_id", "invalid id")
-		return
-	}
-
+func (h *handler) deleteHandler(ctx context.Context, in request.IDPath) (struct{}, error) {
+	id := in.ID
 	if id == 1 {
-		httperr.Write(w, http.StatusConflict, "default_group_not_deletable", "默认分组无法删除")
-		return
+		return struct{}{}, routes.Error(http.StatusConflict, "default_group_not_deletable", "默认分组无法删除")
 	}
 
-	dbCtx, cancel := context.WithTimeout(r.Context(), config.PGWriteTimeout)
+	dbCtx, cancel := context.WithTimeout(ctx, config.PGWriteTimeout)
 	defer cancel()
-	err = h.store.DeleteGroup(dbCtx, id)
+	err := h.store.DeleteGroup(dbCtx, id)
 	cancel()
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			httperr.Write(w, http.StatusNotFound, "not_found", "group not found")
-			return
+			return struct{}{}, routes.Error(http.StatusNotFound, "not_found", "group not found")
 		}
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to delete group")
-		return
+		return struct{}{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to delete group")
 	}
 
-	w.WriteHeader(http.StatusNoContent)
+	return struct{}{}, nil
 }

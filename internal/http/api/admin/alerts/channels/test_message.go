@@ -8,18 +8,16 @@ import (
 	"time"
 
 	"dash/internal/config"
-	"dash/internal/http/httperr"
-	"dash/internal/http/request"
 	"dash/internal/model"
 	"dash/internal/notify"
 	alertstore "dash/internal/store/alert"
-	"github.com/Ithildur/EiluneKit/http/middleware"
 	"github.com/Ithildur/EiluneKit/http/routes"
 
 	"gorm.io/gorm"
 )
 
 type testMessageInput struct {
+	ID      int64  `path:"id" min:"1"`
 	Title   string `json:"title"`
 	Message string `json:"message"`
 }
@@ -31,66 +29,48 @@ func testMessageRoute(r *routes.Blueprint, h *handler) {
 		"/{id}/test",
 		"Test alert channel",
 		h.testMessageHandler,
-		routes.Use(middleware.RequireJSONBody),
 	)
 }
 
-func (h *handler) testMessageHandler(w http.ResponseWriter, r *http.Request, rawID string) {
-	id, err := request.ParseIDInt64(rawID)
-	if err != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_id", "invalid id")
-		return
-	}
-
-	var in testMessageInput
-	if ok := request.DecodeJSONOrWriteError(w, r, &in); !ok {
-		return
-	}
-
-	item, err := loadChannel(r.Context(), h.store, id)
+func (h *handler) testMessageHandler(ctx context.Context, in testMessageInput) (struct{}, error) {
+	item, err := loadChannel(ctx, h.store, in.ID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			httperr.Write(w, http.StatusNotFound, "not_found", "channel not found")
-			return
+			return struct{}{}, routes.Error(http.StatusNotFound, "not_found", "channel not found")
 		}
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch channel")
-		return
+		return struct{}{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to fetch channel")
 	}
-	sendCtx, cancelSend := context.WithTimeout(r.Context(), testMessageSendTimeout)
+	sendCtx, cancelSend := context.WithTimeout(ctx, testMessageSendTimeout)
 	defer cancelSend()
 	if err := notify.SendTest(sendCtx, item, h.language, notify.Message{Title: in.Title, Body: in.Message}); err != nil {
-		h.writeTestSendError(w, r, item, err)
-		return
+		return struct{}{}, h.testSendError(ctx, item, err)
 	}
 
-	if err := h.recoverTestedChannel(r.Context(), item.ID, item.Revision); err != nil {
-		h.logger.Warn(r.Context(), "recover tested notification channel failed", err)
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "test message sent but channel recovery failed")
-		return
+	if err := h.recoverTestedChannel(ctx, item.ID, item.Revision); err != nil {
+		h.logger.Warn(ctx, "recover tested notification channel failed", err)
+		return struct{}{}, routes.Error(http.StatusServiceUnavailable, "db_error", "test message sent but channel recovery failed")
 	}
-	w.WriteHeader(http.StatusNoContent)
+	return struct{}{}, nil
 }
 
-func (h *handler) writeTestSendError(w http.ResponseWriter, r *http.Request, item *model.NotifyChannel, err error) {
+func (h *handler) testSendError(ctx context.Context, item *model.NotifyChannel, err error) error {
 	deliveryErr := err
 	badConfig := errors.Is(err, notify.ErrTestTelegramConfig)
 	loginRequired := errors.Is(err, notify.ErrTestMTProtoLogin)
 	if badConfig || loginRequired {
 		deliveryErr = notify.ErrInvalidConfig
 	}
-	if recordErr := h.recordTestFailure(r.Context(), item, deliveryErr); recordErr != nil {
-		h.writeTestFailureStoreError(r.Context(), w, recordErr)
-		return
+	if recordErr := h.recordTestFailure(ctx, item, deliveryErr); recordErr != nil {
+		h.logger.Warn(ctx, "record tested notification channel failure failed", recordErr)
+		return routes.Error(http.StatusServiceUnavailable, "db_error", "test message failed and channel status update failed")
 	}
 	if loginRequired {
-		httperr.Write(w, http.StatusBadRequest, "not_logged_in", err.Error())
-		return
+		return routes.Error(http.StatusBadRequest, "not_logged_in", err.Error())
 	}
 	if badConfig || errors.Is(err, notify.ErrInvalidConfig) {
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", err.Error())
-		return
+		return routes.Error(http.StatusBadRequest, "invalid_fields", err.Error())
 	}
-	httperr.Write(w, http.StatusServiceUnavailable, "notify_error", "failed to send test message")
+	return routes.Error(http.StatusServiceUnavailable, "notify_error", "failed to send test message")
 }
 
 func (h *handler) recoverTestedChannel(ctx context.Context, id, revision int64) error {
@@ -125,9 +105,4 @@ func (h *handler) recordTestFailure(
 		return fmt.Errorf("record tested notification channel failure: %w", storeErr)
 	}
 	return nil
-}
-
-func (h *handler) writeTestFailureStoreError(ctx context.Context, w http.ResponseWriter, err error) {
-	h.logger.Warn(ctx, "record tested notification channel failure failed", err)
-	httperr.Write(w, http.StatusServiceUnavailable, "db_error", "test message failed and channel status update failed")
 }

@@ -6,9 +6,7 @@ import (
 	"net/http"
 
 	"dash/internal/config"
-	"dash/internal/http/httperr"
 	"dash/internal/notify"
-	"github.com/Ithildur/EiluneKit/http/middleware"
 	"github.com/Ithildur/EiluneKit/http/routes"
 
 	"gorm.io/datatypes"
@@ -19,36 +17,32 @@ func createRoute(r *routes.Blueprint, h *handler) {
 		"/",
 		"Create alert channel",
 		h.createHandler,
-		routes.Use(middleware.RequireJSONBody),
 	)
 	r.Post(
 		"",
 		"Create alert channel",
 		h.createHandler,
-		routes.Use(middleware.RequireJSONBody),
 	)
 }
 
-func (h *handler) createHandler(w http.ResponseWriter, r *http.Request) {
-	channel, ok := readChannelInput(w, r)
-	if !ok {
-		return
+func (h *handler) createHandler(ctx context.Context, in channelInput) (struct{}, error) {
+	channel, err := in.normalize()
+	if err != nil {
+		return struct{}{}, err
 	}
 	cfg, err := notify.NormalizeConfig(channel.Type, json.RawMessage(channel.Config))
 	if err != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", err.Error())
-		return
+		return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_fields", err.Error())
 	}
 
 	channel.Config = datatypes.JSON(cfg)
-	dbCtx, cancel := context.WithTimeout(r.Context(), config.PGWriteTimeout)
+	dbCtx, cancel := context.WithTimeout(ctx, config.PGWriteTimeout)
 	defer cancel()
 	err = h.store.CreateChannel(dbCtx, &channel)
 	cancel()
 	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to create channel")
-		return
+		return struct{}{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to create channel")
 	}
 
-	w.WriteHeader(http.StatusNoContent)
+	return struct{}{}, nil
 }

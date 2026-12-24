@@ -6,15 +6,13 @@ import (
 	"net/http"
 
 	"dash/internal/config"
-	"dash/internal/http/httperr"
-	"dash/internal/http/request"
-	"github.com/Ithildur/EiluneKit/http/middleware"
 	"github.com/Ithildur/EiluneKit/http/routes"
 
 	"gorm.io/gorm"
 )
 
 type enabledInput struct {
+	ID      int64 `path:"id" min:"1"`
 	Enabled *bool `json:"enabled"`
 }
 
@@ -23,38 +21,24 @@ func enabledRoute(r *routes.Blueprint, h *handler) {
 		"/{id}/enabled",
 		"Update alert channel enabled status",
 		h.enabledHandler,
-		routes.Use(middleware.RequireJSONBody),
 	)
 }
 
-func (h *handler) enabledHandler(w http.ResponseWriter, r *http.Request, rawID string) {
-	id, err := request.ParseIDInt64(rawID)
-	if err != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_id", "invalid id")
-		return
-	}
-
-	var in enabledInput
-	if ok := request.DecodeJSONOrWriteError(w, r, &in); !ok {
-		return
-	}
+func (h *handler) enabledHandler(ctx context.Context, in enabledInput) (struct{}, error) {
 	if in.Enabled == nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", "enabled is required")
-		return
+		return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_fields", "enabled is required")
 	}
 
-	dbCtx, cancel := context.WithTimeout(r.Context(), config.PGWriteTimeout)
+	dbCtx, cancel := context.WithTimeout(ctx, config.PGWriteTimeout)
 	defer cancel()
-	err = h.store.SetChannelEnabled(dbCtx, id, *in.Enabled)
+	err := h.store.SetChannelEnabled(dbCtx, in.ID, *in.Enabled)
 	cancel()
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			httperr.Write(w, http.StatusNotFound, "not_found", "channel not found")
-			return
+			return struct{}{}, routes.Error(http.StatusNotFound, "not_found", "channel not found")
 		}
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to update channel")
-		return
+		return struct{}{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to update channel")
 	}
 
-	w.WriteHeader(http.StatusNoContent)
+	return struct{}{}, nil
 }

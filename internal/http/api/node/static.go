@@ -1,44 +1,23 @@
 package node
 
 import (
-	"errors"
+	"context"
 	"net/http"
 
-	"github.com/Ithildur/EiluneKit/http/decoder"
-	"github.com/Ithildur/EiluneKit/http/routes"
-
-	"dash/internal/http/httperr"
 	"dash/internal/http/request"
-	"dash/internal/infra"
 	"dash/internal/metrics"
+	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
-func (h *handler) staticRoute(r *routes.Blueprint) {
-	r.Post("/static", "Push node static metrics", h.staticHandler, routes.Use(ingestMiddleware()...), routes.Tags("node"))
+func staticRoute(r *routes.Blueprint, h *handler) {
+	r.Post("/static", "Push node static metrics", h.staticHandler,
+		h.ingestMiddleware(0), routes.Tags("node"), routes.SuccessStatus(http.StatusOK))
 }
-func (h *handler) staticHandler(w http.ResponseWriter, r *http.Request) {
-	defer r.Body.Close()
-	logger := infra.WithModule("node")
-	secret, server, err := h.authenticate(r.Context(), r)
-	if err != nil {
-		h.writeError(w, r, logger, err)
-		return
+
+func (h *handler) staticHandler(ctx context.Context, snapshot metrics.StaticMetrics) (struct{}, error) {
+	node := request.NodeFromContext(ctx)
+	if err := h.ingest.Static(ctx, node.Server.Secret, node.Server.ID, snapshot, node.IP); err != nil {
+		return struct{}{}, ingestError(ctx, err)
 	}
-	var snapshot metrics.StaticMetrics
-	if err := decoder.DecodeJSONBody(r, &snapshot); err != nil {
-		if errors.Is(err, decoder.ErrBodyTooLarge) {
-			err = httperr.BodyTooLarge(err)
-		} else {
-			err = httperr.InvalidRequest(err)
-		}
-		h.writeError(w, r, logger, err)
-		return
-	}
-	ip, _ := request.NodeIP(r)
-	if err := h.ingest.Static(r.Context(), secret, server.ID, snapshot, ip); err != nil {
-		h.writeError(w, r, logger, err)
-		return
-	}
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte("ok"))
+	return struct{}{}, nil
 }

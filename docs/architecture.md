@@ -29,6 +29,8 @@ Each route module returns an EiluneKit Blueprint and includes only its immediate
 
 Request ID, security headers, access logging, panic recovery, and the API and method boundaries run through `HandlerOptions.Middleware`, including on routing failures. The application selects the `/api` scope and its cache and body-limit policies. Implemented methods come from the final route table plus GET/HEAD for static fallbacks. A case-sensitive method check returns 501 before routing when the service does not implement the method. For implemented methods disallowed by an endpoint, Kit sets `Allow` before invoking the application's 405 handler. API failures use JSON; non-API 405 responses have an empty body. Recovery before response headers preserves an empty 500 response; a panic after the response starts aborts the request.
 
+For a VM history query canceled while waiting for a node, the handler propagates `context.Canceled`. When the request context is also canceled, Kit writes no response. If access logging is enabled, the entry has `canceled=true` and `status=0`. A node query timeout still returns `504 deadline_exceeded`.
+
 Install scripts are explicit GET/HEAD routes. Unmatched `/deploy/...` paths use the authenticated file handler. Other non-API paths use the SPA file handler through the not-found callback. Method failures never re-enter these fallbacks. These fallbacks are not wildcard routes. SPA history fallback applies to missing files only; filesystem permission and I/O failures retain file-server errors.
 
 | Prefix            | Role                                                    |
@@ -157,6 +159,8 @@ Privileged installation owns helper upgrades; node self-update never replaces it
 ### Node transport and PVE query ownership
 
 The application root constructs one shared `nodeingest.Receiver` and `nodesession.Hub` and passes them to the HTTP server. The HTTP server owns the `noderpc` adapter and closes node sessions during shutdown. HTTP and gRPC share the same acceptance functions; existing host metrics, traffic, uptime, alert and cache behavior is retained. The same listener accepts HTTP/1 and HTTP/2, including unencrypted HTTP/2 behind a trusted TLS proxy. The reserved `grpc_port` is not a second listener. Shutdown stops RPC sessions and drains HTTP requests concurrently under one ten-second budget. At the deadline, the HTTP server forcibly closes remaining connections before waiting for RPC cleanup.
+
+HTTP middleware authenticates the node before JSON decoding and passes the server, client IP address and receipt time through the request context. Metrics and VM snapshot writes share a five-second budget per request starting at receipt. Authentication, decoding and waiting for the node lock all count toward that budget. The write path rechecks credentials under the lock. Static reports have a separate five-second timeout starting at the database write.
 
 Each Dash query request owns its stream reader and writer and waits for both to exit. The writer consumes the session command queue directly and computes each query's remaining deadline when sending. Stream writes have a five-second deadline; an idle stream has no HTTP write deadline. When a session ends, final status delivery has a one-second budget before the HTTP/2 stream is reset. Session replacement, credential revocation and flow-control stalls release that stream without closing the shared connection used by unary reports.
 

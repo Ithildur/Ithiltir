@@ -9,11 +9,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"dash/internal/http/httperr"
-	"dash/internal/http/request"
 	"dash/internal/model"
 	"dash/internal/notify"
 	alertstore "dash/internal/store/alert"
+	"github.com/Ithildur/EiluneKit/http/routes"
 
 	"gorm.io/datatypes"
 )
@@ -81,33 +80,25 @@ type channelInput struct {
 	Enabled *bool           `json:"enabled"`
 }
 
-func readChannelInput(w http.ResponseWriter, r *http.Request) (model.NotifyChannel, bool) {
-	var in channelInput
-	if ok := request.DecodeJSONOrWriteError(w, r, &in); !ok {
-		return model.NotifyChannel{}, false
-	}
-
+func (in channelInput) normalize() (model.NotifyChannel, error) {
 	name, err := normalizeChannelName(in.Name)
 	if err != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", err.Error())
-		return model.NotifyChannel{}, false
+		return model.NotifyChannel{}, routes.Error(http.StatusBadRequest, "invalid_fields", err.Error())
 	}
 	if in.Enabled == nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", "enabled is required")
-		return model.NotifyChannel{}, false
+		return model.NotifyChannel{}, routes.Error(http.StatusBadRequest, "invalid_fields", "enabled is required")
 	}
 
 	typ, err := notify.NormalizeType(in.Type)
 	if err != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", err.Error())
-		return model.NotifyChannel{}, false
+		return model.NotifyChannel{}, routes.Error(http.StatusBadRequest, "invalid_fields", err.Error())
 	}
 	return model.NotifyChannel{
 		Name:    name,
 		Type:    typ,
 		Config:  datatypes.JSON(in.Config),
 		Enabled: *in.Enabled,
-	}, true
+	}, nil
 }
 
 func normalizeChannelName(raw string) (string, error) {

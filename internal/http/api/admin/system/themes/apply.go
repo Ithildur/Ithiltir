@@ -1,9 +1,9 @@
 package themes
 
 import (
+	"context"
 	"net/http"
 
-	"dash/internal/http/httperr"
 	themefs "dash/internal/theme"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
@@ -16,29 +16,25 @@ func applyRoute(r *routes.Blueprint, h *handler) {
 	)
 }
 
-func (h *handler) applyHandler(w http.ResponseWriter, r *http.Request, rawID string) {
-	id, err := themefs.NormalizeID(rawID)
+func (h *handler) applyHandler(ctx context.Context, in themeRequest) (struct{}, error) {
+	id, err := themefs.NormalizeID(in.ID)
 	if err != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_theme_id", err.Error())
-		return
+		return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_theme_id", err.Error())
 	}
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	active, err := h.themes.LoadActive(id)
 	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "theme_unavailable", "failed to validate theme")
-		return
+		return struct{}{}, routes.Error(http.StatusServiceUnavailable, "theme_unavailable", "failed to validate theme")
 	}
 	if active.State != themefs.ActiveReady {
-		httperr.Write(w, http.StatusNotFound, "not_found", "theme not found")
-		return
+		return struct{}{}, routes.Error(http.StatusNotFound, "not_found", "theme not found")
 	}
 
-	if err := h.saveActiveThemeID(r.Context(), id); err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to apply theme")
-		return
+	if err := h.saveActiveThemeID(ctx, id); err != nil {
+		return struct{}{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to apply theme")
 	}
 
-	w.WriteHeader(http.StatusNoContent)
+	return struct{}{}, nil
 }

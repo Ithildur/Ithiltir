@@ -4,7 +4,6 @@ import (
 	"dash/internal/infra"
 	alertstore "dash/internal/store/alert"
 	"dash/internal/store/mtlogin"
-	"github.com/Ithildur/EiluneKit/http/middleware"
 	"github.com/Ithildur/EiluneKit/http/routes"
 	kitlog "github.com/Ithildur/EiluneKit/logging"
 )
@@ -23,9 +22,7 @@ func Router(alert *alertstore.Store, login *mtlogin.Store) *routes.Blueprint {
 		logger: infra.WithModule("admin.alerts.telegram.mtproto"),
 	}
 
-	r := routes.NewBlueprint(
-		routes.DefaultMiddleware(middleware.RequireJSONBody),
-	)
+	r := routes.NewBlueprint()
 	codeRoute(r, h)
 	verifyRoute(r, h)
 	passwordRoute(r, h)

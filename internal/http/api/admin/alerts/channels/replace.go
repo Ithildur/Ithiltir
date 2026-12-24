@@ -7,50 +7,44 @@ import (
 	"net/http"
 
 	"dash/internal/config"
-	"dash/internal/http/httperr"
-	"dash/internal/http/request"
 	"dash/internal/infra"
 	"dash/internal/model"
 	"dash/internal/notify"
 	alertstore "dash/internal/store/alert"
-	"github.com/Ithildur/EiluneKit/http/middleware"
 	"github.com/Ithildur/EiluneKit/http/routes"
 
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
 )
 
+type replaceRequest struct {
+	ID      int64        `path:"id" min:"1"`
+	Channel channelInput `json:",embed"`
+}
+
 func replaceRoute(r *routes.Blueprint, h *handler) {
 	r.Put(
 		"/{id}",
 		"Replace alert channel",
 		h.replaceHandler,
-		routes.Use(middleware.RequireJSONBody),
 	)
 }
 
-func (h *handler) replaceHandler(w http.ResponseWriter, r *http.Request, rawID string) {
-	id, err := request.ParseIDInt64(rawID)
+func (h *handler) replaceHandler(ctx context.Context, in replaceRequest) (struct{}, error) {
+	id := in.ID
+	channel, err := in.Channel.normalize()
 	if err != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_id", "invalid id")
-		return
+		return struct{}{}, err
 	}
 
-	channel, ok := readChannelInput(w, r)
-	if !ok {
-		return
-	}
-
-	existing, err := infra.WithPGReadTimeout(r.Context(), func(c context.Context) (*model.NotifyChannel, error) {
+	existing, err := infra.WithPGReadTimeout(ctx, func(c context.Context) (*model.NotifyChannel, error) {
 		return h.store.GetChannel(c, id)
 	})
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			httperr.Write(w, http.StatusNotFound, "not_found", "channel not found")
-			return
+			return struct{}{}, routes.Error(http.StatusNotFound, "not_found", "channel not found")
 		}
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch channel")
-		return
+		return struct{}{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to fetch channel")
 	}
 
 	cfg, err := notify.NormalizeConfigForUpdate(
@@ -58,30 +52,25 @@ func (h *handler) replaceHandler(w http.ResponseWriter, r *http.Request, rawID s
 	)
 	if err != nil {
 		if errors.Is(err, notify.ErrStoredConfig) {
-			httperr.Write(w, http.StatusServiceUnavailable, "db_error", "stored channel config is invalid")
-			return
+			return struct{}{}, routes.Error(http.StatusServiceUnavailable, "db_error", "stored channel config is invalid")
 		}
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", err.Error())
-		return
+		return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_fields", err.Error())
 	}
 
 	channel.Config = datatypes.JSON(cfg)
-	dbCtx, cancel := context.WithTimeout(r.Context(), config.PGWriteTimeout)
+	dbCtx, cancel := context.WithTimeout(ctx, config.PGWriteTimeout)
 	defer cancel()
 	err = h.store.ReplaceChannel(dbCtx, id, existing.Revision, channel)
 	cancel()
 	if err != nil {
 		if errors.Is(err, alertstore.ErrChannelVersionStale) {
-			httperr.Write(w, http.StatusConflict, "channel_changed", "channel changed; retry with the latest configuration")
-			return
+			return struct{}{}, routes.Error(http.StatusConflict, "channel_changed", "channel changed; retry with the latest configuration")
 		}
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			httperr.Write(w, http.StatusNotFound, "not_found", "channel not found")
-			return
+			return struct{}{}, routes.Error(http.StatusNotFound, "not_found", "channel not found")
 		}
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to update channel")
-		return
+		return struct{}{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to update channel")
 	}
 
-	w.WriteHeader(http.StatusNoContent)
+	return struct{}{}, nil
 }

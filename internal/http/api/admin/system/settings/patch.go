@@ -1,9 +1,8 @@
 package settings
 
 import (
-	"net/http"
+	"context"
 
-	"github.com/Ithildur/EiluneKit/http/middleware"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -12,16 +11,14 @@ func patchRoute(r *routes.Blueprint, h *handler) {
 		"/",
 		"Patch system settings",
 		h.patchHandler,
-		routes.Use(middleware.RequireJSONBody),
 	)
 	r.Patch(
 		"",
 		"Patch system settings",
 		h.patchHandler,
-		routes.Use(middleware.RequireJSONBody),
 	)
 }
 
-func (h *handler) patchHandler(w http.ResponseWriter, r *http.Request) {
-	h.writeSettings(w, r, false)
+func (h *handler) patchHandler(ctx context.Context, in settingsInput) (struct{}, error) {
+	return struct{}{}, h.writeSettings(ctx, in, false)
 }

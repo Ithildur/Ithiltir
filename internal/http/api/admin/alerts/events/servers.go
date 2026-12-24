@@ -1,12 +1,11 @@
 package events
 
 import (
+	"context"
 	"net/http"
 
-	"dash/internal/http/httperr"
 	"dash/internal/infra"
 	nodestore "dash/internal/store/node"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -27,15 +26,13 @@ func serversRoute(r *routes.Blueprint, h *handler) {
 	)
 }
 
-func (h *handler) serversHandler(w http.ResponseWriter, r *http.Request) {
-
-	refs, err := infra.WithPGReadTimeout(r.Context(), h.nodes.ServerRefs)
+func (h *handler) serversHandler(ctx context.Context, _ struct{}) (serversView, error) {
+	refs, err := infra.WithPGReadTimeout(ctx, h.nodes.ServerRefs)
 	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch alert event servers")
-		return
+		return serversView{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to fetch alert event servers")
 	}
 
-	response.WriteJSON(w, http.StatusOK, serversView{Items: serverViews(refs)})
+	return serversView{Items: serverViews(refs)}, nil
 }
 
 func serverViews(refs []nodestore.ServerRef) []serverView {

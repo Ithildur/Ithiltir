@@ -1,12 +1,11 @@
 package mtproto
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
 
-	"dash/internal/http/httperr"
-	"dash/internal/http/request"
 	"dash/internal/notify"
 	"dash/internal/store/mtlogin"
 	"github.com/Ithildur/EiluneKit/http/routes"
@@ -27,42 +26,31 @@ func passwordRoute(r *routes.Blueprint, h *handler) {
 	)
 }
 
-func (h *handler) passwordHandler(w http.ResponseWriter, r *http.Request) {
-	var in passwordInput
-	if ok := request.DecodeJSONOrWriteError(w, r, &in); !ok {
-		return
-	}
-
+func (h *handler) passwordHandler(ctx context.Context, in passwordInput) (struct{}, error) {
 	in.LoginID = strings.TrimSpace(in.LoginID)
 	if in.LoginID == "" || in.Password == "" {
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", "login_id and password are required")
-		return
+		return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_fields", "login_id and password are required")
 	}
 
-	state, err := h.login.Get(r.Context(), in.LoginID)
+	state, err := h.login.Get(ctx, in.LoginID)
 	if err != nil {
 		if errors.Is(err, mtlogin.ErrNotFound) {
-			httperr.Write(w, http.StatusNotFound, "not_found", "login_id not found")
-			return
+			return struct{}{}, routes.Error(http.StatusNotFound, "not_found", "login_id not found")
 		}
-		httperr.Write(w, http.StatusServiceUnavailable, "login_state_error", "login state unavailable")
-		return
+		return struct{}{}, routes.Error(http.StatusServiceUnavailable, "login_state_error", "login state unavailable")
 	}
 
-	sessionText, err := notify.SubmitPassword(r.Context(), state.Auth, in.Password)
+	sessionText, err := notify.SubmitPassword(ctx, state.Auth, in.Password)
 	if err != nil {
 		if errors.Is(err, auth.ErrPasswordInvalid) {
-			httperr.Write(w, http.StatusBadRequest, "invalid_fields", "password is invalid")
-			return
+			return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_fields", "password is invalid")
 		}
-		httperr.Write(w, http.StatusServiceUnavailable, "notify_error", "failed to verify password")
-		return
+		return struct{}{}, routes.Error(http.StatusServiceUnavailable, "notify_error", "failed to verify password")
 	}
 
-	if err := h.alert.UpdateMTProtoSession(r.Context(), state.ChannelID, state.ChannelRevision, sessionText); err != nil {
-		writeSessionUpdateError(w, err)
-		return
+	if err := h.alert.UpdateMTProtoSession(ctx, state.ChannelID, state.ChannelRevision, sessionText); err != nil {
+		return struct{}{}, sessionUpdateError(err)
 	}
-	h.clearLoginState(r.Context(), in.LoginID)
-	w.WriteHeader(http.StatusNoContent)
+	h.clearLoginState(ctx, in.LoginID)
+	return struct{}{}, nil
 }

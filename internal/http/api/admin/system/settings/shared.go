@@ -10,10 +10,9 @@ import (
 	"unicode/utf8"
 
 	"dash/internal/config"
-	"dash/internal/http/httperr"
-	"dash/internal/http/request"
 	"dash/internal/store/metricdata"
 	systemstore "dash/internal/store/system"
+	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
 type settingsView struct {
@@ -58,32 +57,24 @@ func loadSettings(ctx context.Context, metric *metricdata.Store, system *systems
 	return settingsViewFrom(mode, settings), nil
 }
 
-func (h *handler) writeSettings(w http.ResponseWriter, r *http.Request, replace bool) {
-	var in settingsInput
-	if ok := request.DecodeJSONOrWriteError(w, r, &in); !ok {
-		return
-	}
+func (h *handler) writeSettings(ctx context.Context, in settingsInput, replace bool) error {
 	if !replace && in == (settingsInput{}) {
-		httperr.Write(w, http.StatusBadRequest, "no_fields", "no fields to update")
-		return
+		return routes.Error(http.StatusBadRequest, "no_fields", "no fields to update")
 	}
 
 	mode, patch, err := in.writePatch(replace)
 	if err != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", err.Error())
-		return
+		return routes.Error(http.StatusBadRequest, "invalid_fields", err.Error())
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), config.PGWriteTimeout)
+	ctx, cancel := context.WithTimeout(ctx, config.PGWriteTimeout)
 	defer cancel()
 	if err := h.save(ctx, mode, patch); err != nil {
 		if errors.Is(err, systemstore.ErrInvalidUptimeSLA) {
-			httperr.Write(w, http.StatusBadRequest, "invalid_fields", err.Error())
-			return
+			return routes.Error(http.StatusBadRequest, "invalid_fields", err.Error())
 		}
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to update settings")
-		return
+		return routes.Error(http.StatusServiceUnavailable, "db_error", "failed to update settings")
 	}
-	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 func (in settingsInput) writePatch(replace bool) (*metricdata.HistoryGuestAccessMode, systemstore.SettingsPatch, error) {

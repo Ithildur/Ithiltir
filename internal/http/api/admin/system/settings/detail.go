@@ -1,10 +1,9 @@
 package settings
 
 import (
+	"context"
 	"net/http"
 
-	"dash/internal/http/httperr"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -21,12 +20,10 @@ func detailRoute(r *routes.Blueprint, h *handler) {
 	)
 }
 
-func (h *handler) detailHandler(w http.ResponseWriter, r *http.Request) {
-
-	out, err := loadSettings(r.Context(), h.metric, h.system)
+func (h *handler) detailHandler(ctx context.Context, _ struct{}) (settingsView, error) {
+	out, err := loadSettings(ctx, h.metric, h.system)
 	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch settings")
-		return
+		return settingsView{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to fetch settings")
 	}
-	response.WriteJSON(w, http.StatusOK, out)
+	return out, nil
 }

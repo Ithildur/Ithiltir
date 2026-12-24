@@ -5,22 +5,22 @@ import (
 	"errors"
 	"net/http"
 	"net/netip"
+	"time"
 
 	"github.com/Ithildur/EiluneKit/http/middleware"
-	kitlog "github.com/Ithildur/EiluneKit/logging"
+	"github.com/Ithildur/EiluneKit/http/response"
+	"github.com/Ithildur/EiluneKit/http/routes"
 
 	"dash/internal/config"
-	"dash/internal/http/httperr"
 	"dash/internal/http/request"
-	"dash/internal/model"
+	"dash/internal/infra"
 	"dash/internal/nodeingest"
 )
 
-// This handler is entered only after authentication fails. Valid node requests
-// never consume its subnet-level budget.
+// Only failed entry checks consume the subnet budget. Writes recheck credentials independently.
 func failedAuthHandler(trustedProxies []netip.Prefix) http.Handler {
 	unauthorized := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		httperr.Write(w, http.StatusUnauthorized, "unauthorized", "unauthorized")
+		response.WriteJSONError(w, http.StatusUnauthorized, "unauthorized", "unauthorized")
 	})
 	return middleware.RateLimit(middleware.RateLimitOptions{
 		Requests: config.NodeRateLimitRequests,
@@ -31,29 +31,47 @@ func failedAuthHandler(trustedProxies []netip.Prefix) http.Handler {
 	})(unauthorized)
 }
 
-func (h *handler) authenticate(ctx context.Context, r *http.Request) (string, model.Server, error) {
-	secret := r.Header.Get(request.NodeSecretHeader)
-	server, err := h.ingest.Authenticate(ctx, secret)
-	return secret, server, err
+// A nonzero timeout includes authentication, body decoding and the write.
+func (h *handler) requireNode(timeout time.Duration) routes.Middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			receivedAt := time.Now().UTC()
+			ctx := r.Context()
+			if timeout > 0 {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithDeadline(ctx, receivedAt.Add(timeout))
+				defer cancel()
+			}
+
+			server, err := h.ingest.Authenticate(ctx, r.Header.Get(request.NodeSecretHeader))
+			if err != nil {
+				if failure, ok := errors.AsType[*nodeingest.Error](err); ok && failure.Code == "unauthorized" {
+					h.failedAuth.ServeHTTP(w, r)
+					return
+				}
+				response.WriteJSONError(w, http.StatusServiceUnavailable, "service_unavailable", "service unavailable")
+				return
+			}
+			ip, _ := request.NodeIP(r)
+			ctx = request.WithNode(ctx, &request.NodeReceipt{Server: server, ReceivedAt: receivedAt, IP: ip})
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
 }
 
-func (h *handler) writeError(w http.ResponseWriter, r *http.Request, logger *kitlog.Helper, err error) {
+func ingestError(ctx context.Context, err error) error {
 	if failure, ok := errors.AsType[*nodeingest.Error](err); ok {
 		switch failure.Code {
 		case "unauthorized":
-			err = httperr.Unauthorized(failure.Cause)
+			return routes.Error(http.StatusUnauthorized, "unauthorized", "unauthorized")
 		case "invalid_metrics":
-			err = httperr.InvalidMetrics(failure.Cause)
+			return routes.Error(http.StatusUnprocessableEntity, "invalid_metrics", "invalid metrics")
 		case "invalid_static_payload":
-			err = httperr.InvalidStaticPayload(failure.Cause)
+			return routes.Error(http.StatusUnprocessableEntity, "invalid_static_payload", "invalid static payload")
 		case "service_unavailable":
-			err = httperr.ServiceUnavailable(failure.Cause)
+			return routes.Error(http.StatusServiceUnavailable, "service_unavailable", "service unavailable")
 		}
 	}
-	var httpErr *httperr.Error
-	if errors.As(err, &httpErr) && httpErr.Status == http.StatusUnauthorized {
-		h.failedAuth.ServeHTTP(w, r)
-		return
-	}
-	httperr.WriteOrInternal(r.Context(), w, logger, err)
+	infra.WithModule("node").Error(ctx, "unexpected error", err)
+	return routes.Error(http.StatusInternalServerError, "internal_error", "internal error")
 }

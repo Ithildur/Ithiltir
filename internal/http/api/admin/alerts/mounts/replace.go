@@ -7,11 +7,8 @@ import (
 
 	"dash/internal/alertspec"
 	"dash/internal/config"
-	"dash/internal/http/httperr"
-	"dash/internal/http/request"
 	alertstore "dash/internal/store/alert"
 	nodestore "dash/internal/store/node"
-	"github.com/Ithildur/EiluneKit/http/middleware"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -26,13 +23,11 @@ func replaceRoute(r *routes.Blueprint, h *handler) {
 		"/",
 		"Set alert rule mounts",
 		h.replaceHandler,
-		routes.Use(middleware.RequireJSONBody),
 	)
 	r.Put(
 		"",
 		"Set alert rule mounts",
 		h.replaceHandler,
-		routes.Use(middleware.RequireJSONBody),
 	)
 }
 
@@ -41,39 +36,30 @@ var (
 	errUnknownServer = errors.New("server_ids contains unknown node")
 )
 
-func (h *handler) replaceHandler(w http.ResponseWriter, r *http.Request) {
-	var in replaceInput
-	if ok := request.DecodeJSONOrWriteError(w, r, &in); !ok {
-		return
-	}
+func (h *handler) replaceHandler(ctx context.Context, in replaceInput) (struct{}, error) {
 	if in.Mounted == nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", "mounted is required")
-		return
+		return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_fields", "mounted is required")
 	}
 	ruleIDs, err := normalizeRuleIDs(in.RuleIDs)
 	if err != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", err.Error())
-		return
+		return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_fields", err.Error())
 	}
 	serverIDs, err := normalizeServerIDs(in.ServerIDs)
 	if err != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", err.Error())
-		return
+		return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_fields", err.Error())
 	}
-	if err := ensureKnown(r.Context(), h.alert, h.node, ruleIDs, serverIDs); err != nil {
+	if err := ensureKnown(ctx, h.alert, h.node, ruleIDs, serverIDs); err != nil {
 		switch {
 		case errors.Is(err, errUnknownRule), errors.Is(err, errUnknownServer):
-			httperr.Write(w, http.StatusBadRequest, "invalid_fields", err.Error())
+			return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_fields", err.Error())
 		default:
-			httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to validate alert mounts")
+			return struct{}{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to validate alert mounts")
 		}
-		return
 	}
-	if err := save(r.Context(), h.alert, ruleIDs, serverIDs, *in.Mounted); err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to update alert mounts")
-		return
+	if err := save(ctx, h.alert, ruleIDs, serverIDs, *in.Mounted); err != nil {
+		return struct{}{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to update alert mounts")
 	}
-	w.WriteHeader(http.StatusNoContent)
+	return struct{}{}, nil
 }
 
 func normalizeRuleIDs(ids []int64) ([]int64, error) {

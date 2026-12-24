@@ -1,7 +1,6 @@
 package events
 
 import (
-	"net/url"
 	"testing"
 	"time"
 
@@ -12,7 +11,7 @@ func TestParseListQuery(t *testing.T) {
 	cursorAt := "2026-06-29T00:00:00.123456789Z"
 	tests := []struct {
 		name    string
-		values  url.Values
+		values  listRequest
 		wantErr bool
 		check   func(*testing.T, alertstore.AlertEventQuery)
 	}{
@@ -29,13 +28,13 @@ func TestParseListQuery(t *testing.T) {
 		},
 		{
 			name: "filters",
-			values: url.Values{
-				"server_id": {"42"},
-				"status":    {"all"},
-				"metric":    {"cpu.load1"},
-				"from":      {"2026-06-01T00:00:00Z"},
-				"to":        {"2026-06-29T00:00:00Z"},
-				"limit":     {"800"},
+			values: listRequest{
+				ServerID: 42,
+				Status:   "all",
+				Metric:   "cpu.load1",
+				From:     "2026-06-01T00:00:00Z",
+				To:       "2026-06-29T00:00:00Z",
+				Limit:    800,
 			},
 			check: func(t *testing.T, got alertstore.AlertEventQuery) {
 				if got.ServerID != 42 || got.Status != alertstore.EventStatusAll ||
@@ -44,10 +43,10 @@ func TestParseListQuery(t *testing.T) {
 				}
 			},
 		},
-		{name: "invalid status", values: url.Values{"status": {"pending"}}, wantErr: true},
+		{name: "invalid status", values: listRequest{Status: "pending"}, wantErr: true},
 		{
 			name:   "cursor",
-			values: url.Values{"cursor": {cursorAt + ",99"}},
+			values: listRequest{Cursor: cursorAt + ",99"},
 			check: func(t *testing.T, got alertstore.AlertEventQuery) {
 				wantAt, err := time.Parse(time.RFC3339Nano, cursorAt)
 				if err != nil {
@@ -58,7 +57,7 @@ func TestParseListQuery(t *testing.T) {
 				}
 			},
 		},
-		{name: "invalid cursor", values: url.Values{"cursor": {"bad"}}, wantErr: true},
+		{name: "invalid cursor", values: listRequest{Cursor: "bad"}, wantErr: true},
 	}
 
 	for _, tt := range tests {

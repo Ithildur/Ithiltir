@@ -1,19 +1,22 @@
 package dashupdate
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 
-	"dash/internal/http/httperr"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
 type releaseNotesView struct {
 	SourceURL string `json:"source_url"`
 	HTML      string `json:"html"`
+}
+
+type releaseNotesRequest struct {
+	Lang string `query:"lang"`
 }
 
 func releaseNotesRoute(r *routes.Blueprint, h *handler) {
@@ -24,22 +27,20 @@ func releaseNotesRoute(r *routes.Blueprint, h *handler) {
 	)
 }
 
-func (h *handler) releaseNotesHandler(w http.ResponseWriter, r *http.Request) {
-	sourceURL, ok := releaseNotesURL(r.URL.Query().Get("lang"))
+func (h *handler) releaseNotesHandler(ctx context.Context, in releaseNotesRequest) (releaseNotesView, error) {
+	sourceURL, ok := releaseNotesURL(in.Lang)
 	if !ok {
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", "invalid lang")
-		return
+		return releaseNotesView{}, routes.Error(http.StatusBadRequest, "invalid_fields", "invalid lang")
 	}
-	html, err := h.fetchReleaseNotes(r, sourceURL)
+	html, err := h.fetchReleaseNotes(ctx, sourceURL)
 	if err != nil {
-		httperr.Write(w, http.StatusBadGateway, "release_notes_fetch_failed", "failed to fetch release notes")
-		return
+		return releaseNotesView{}, routes.Error(http.StatusBadGateway, "release_notes_fetch_failed", "failed to fetch release notes")
 	}
 
-	response.WriteJSON(w, http.StatusOK, releaseNotesView{
+	return releaseNotesView{
 		SourceURL: sourceURL,
 		HTML:      html,
-	})
+	}, nil
 }
 
 func releaseNotesURL(lang string) (string, bool) {
@@ -53,8 +54,8 @@ func releaseNotesURL(lang string) (string, bool) {
 	}
 }
 
-func (h *handler) fetchReleaseNotes(r *http.Request, sourceURL string) (string, error) {
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, sourceURL, nil)
+func (h *handler) fetchReleaseNotes(ctx context.Context, sourceURL string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sourceURL, nil)
 	if err != nil {
 		return "", err
 	}

@@ -6,11 +6,9 @@ import (
 	"net/http"
 
 	"dash/internal/config"
-	"dash/internal/http/httperr"
 	"dash/internal/http/request"
 	"dash/internal/model"
 	alertstore "dash/internal/store/alert"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 
 	"gorm.io/gorm"
@@ -24,25 +22,16 @@ func detailRoute(r *routes.Blueprint, h *handler) {
 	)
 }
 
-func (h *handler) detailHandler(w http.ResponseWriter, r *http.Request, rawID string) {
-
-	id, err := request.ParseIDInt64(rawID)
-	if err != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_id", "invalid id")
-		return
-	}
-
-	item, err := loadChannelDelivery(r.Context(), h.store, id)
+func (h *handler) detailHandler(ctx context.Context, in request.IDPath) (channelView, error) {
+	item, err := loadChannelDelivery(ctx, h.store, in.ID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			httperr.Write(w, http.StatusNotFound, "not_found", "channel not found")
-			return
+			return channelView{}, routes.Error(http.StatusNotFound, "not_found", "channel not found")
 		}
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch channel")
-		return
+		return channelView{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to fetch channel")
 	}
 
-	response.WriteJSON(w, http.StatusOK, viewFromDelivery(item))
+	return viewFromDelivery(item), nil
 }
 
 func loadChannelDelivery(ctx context.Context, st *alertstore.Store, id int64) (alertstore.ChannelDelivery, error) {

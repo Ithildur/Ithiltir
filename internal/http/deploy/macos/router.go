@@ -13,6 +13,16 @@ func Router(script http.Handler) *routes.Blueprint {
 }
 
 func installRoute(r *routes.Blueprint, script http.Handler) {
-	r.Get("/install.sh", "Download macOS install script", script.ServeHTTP)
-	r.Handle(http.MethodHead, "/install.sh", "Read macOS install script headers", script.ServeHTTP)
+	r.Add(routes.Route{
+		Method:  http.MethodGet,
+		Path:    "/install.sh",
+		Summary: "Download macOS install script",
+		Handler: script,
+	})
+	r.Add(routes.Route{
+		Method:  http.MethodHead,
+		Path:    "/install.sh",
+		Summary: "Read macOS install script headers",
+		Handler: script,
+	})
 }

@@ -1,12 +1,10 @@
 package capabilities
 
 import (
-	"net/http"
+	"context"
 
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 
-	"dash/internal/http/httperr"
 	"dash/internal/http/request"
 	"dash/internal/nodesession"
 	nodestore "dash/internal/store/node"
@@ -23,24 +21,20 @@ func Router(node *nodestore.Store, sessions *nodesession.Hub) *routes.Blueprint 
 	capabilitiesRoute(r, h)
 	return r
 }
+
 func capabilitiesRoute(r *routes.Blueprint, h *handler) {
 	r.Get("", "Get node VM query capabilities", h.capabilitiesHandler)
 }
-func (h *handler) capabilitiesHandler(w http.ResponseWriter, r *http.Request, rawID string) {
-	id, err := request.ParseIDInt64(rawID)
+
+func (h *handler) capabilitiesHandler(ctx context.Context, in request.IDPath) (nodesession.Capabilities, error) {
+	id := in.ID
+	exists, err := h.node.NodeExists(ctx, id)
 	if err != nil {
-		httperr.Write(w, 400, "invalid_id", "invalid node id")
-		return
-	}
-	exists, err := h.node.NodeExists(r.Context(), id)
-	if err != nil {
-		httperr.Write(w, 503, "virt_unavailable", "VM query unavailable")
-		return
+		return nodesession.Capabilities{}, routes.Error(503, "virt_unavailable", "VM query unavailable")
 	}
 	if !exists {
-		httperr.Write(w, 404, "not_found", "node not found")
-		return
+		return nodesession.Capabilities{}, routes.Error(404, "not_found", "node not found")
 	}
-	caps := h.sessions.Capabilities(r.Context(), id)
-	response.WriteJSON(w, http.StatusOK, caps)
+	caps := h.sessions.Capabilities(ctx, id)
+	return caps, nil
 }

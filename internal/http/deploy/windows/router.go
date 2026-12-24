@@ -13,6 +13,16 @@ func Router(script http.Handler) *routes.Blueprint {
 }
 
 func installRoute(r *routes.Blueprint, script http.Handler) {
-	r.Get("/install.ps1", "Download Windows install script", script.ServeHTTP)
-	r.Handle(http.MethodHead, "/install.ps1", "Read Windows install script headers", script.ServeHTTP)
+	r.Add(routes.Route{
+		Method:  http.MethodGet,
+		Path:    "/install.ps1",
+		Summary: "Download Windows install script",
+		Handler: script,
+	})
+	r.Add(routes.Route{
+		Method:  http.MethodHead,
+		Path:    "/install.ps1",
+		Summary: "Read Windows install script headers",
+		Handler: script,
+	})
 }

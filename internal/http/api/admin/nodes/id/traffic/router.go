@@ -5,12 +5,10 @@ import (
 	"errors"
 	"net/http"
 
-	"dash/internal/http/httperr"
 	"dash/internal/http/request"
 	"dash/internal/infra"
 	nodestore "dash/internal/store/node"
 	trafficjob "dash/internal/traffic"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -35,48 +33,31 @@ func rebuildRoute(r *routes.Blueprint, h *handler) {
 		"/rebuild",
 		"Rebuild node traffic",
 		h.rebuildHandler,
+		routes.SuccessStatus(http.StatusAccepted),
 	)
 }
 
-func (h *handler) rebuildHandler(w http.ResponseWriter, r *http.Request, rawID string) {
-	id, ok := h.existingNodeID(w, r, rawID)
-	if !ok {
-		return
+func (h *handler) rebuildHandler(ctx context.Context, in request.IDPath) (trafficjob.RebuildState, error) {
+	id := in.ID
+	exists, err := infra.WithPGReadTimeout(ctx, func(c context.Context) (bool, error) {
+		return h.node.NodeExists(c, id)
+	})
+	if err != nil {
+		return trafficjob.RebuildState{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to fetch node")
+	}
+	if !exists {
+		return trafficjob.RebuildState{}, routes.Error(http.StatusNotFound, "not_found", "node not found")
 	}
 
 	view, err := h.runner.Start(id)
 	if errors.Is(err, trafficjob.ErrRebuildRunning) {
-		httperr.Write(w, http.StatusConflict, "traffic_rebuild_running", "traffic rebuild is already running")
-		return
+		return trafficjob.RebuildState{}, routes.Error(http.StatusConflict, "traffic_rebuild_running", "traffic rebuild is already running")
 	}
 	if errors.Is(err, trafficjob.ErrRebuildRequiresBilling) {
-		httperr.Write(w, http.StatusConflict, "traffic_rebuild_requires_billing", "traffic rebuild requires billing mode")
-		return
+		return trafficjob.RebuildState{}, routes.Error(http.StatusConflict, "traffic_rebuild_requires_billing", "traffic rebuild requires billing mode")
 	}
 	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "traffic_rebuild_unavailable", "traffic rebuild is unavailable")
-		return
+		return trafficjob.RebuildState{}, routes.Error(http.StatusServiceUnavailable, "traffic_rebuild_unavailable", "traffic rebuild is unavailable")
 	}
-	response.WriteJSON(w, http.StatusAccepted, view)
-}
-
-func (h *handler) existingNodeID(w http.ResponseWriter, r *http.Request, rawID string) (int64, bool) {
-	id, err := request.ParseIDInt64(rawID)
-	if err != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_id", "invalid id")
-		return 0, false
-	}
-
-	exists, err := infra.WithPGReadTimeout(r.Context(), func(c context.Context) (bool, error) {
-		return h.node.NodeExists(c, id)
-	})
-	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch node")
-		return 0, false
-	}
-	if !exists {
-		httperr.Write(w, http.StatusNotFound, "not_found", "node not found")
-		return 0, false
-	}
-	return id, true
+	return view, nil
 }

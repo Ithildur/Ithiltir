@@ -7,7 +7,6 @@ import (
 
 	"dash/internal/infra"
 	themefs "dash/internal/theme"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -18,22 +17,21 @@ type runtimeResponse struct {
 }
 
 func runtimeRoute(r *routes.Blueprint, h *handler, method string) {
-	r.Handle(method, "/runtime.json", "Read active theme layout and styles", h.runtimeHandler)
+	r.Handle(method, "/runtime.json", "Read active theme layout and styles", h.runtimeHandler,
+		routes.Use(noStore),
+		routes.EmptyResponse(http.StatusNoContent, "No theme overrides"))
 }
 
-func (h *handler) runtimeHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	active, err := h.active(r.Context())
+func (h *handler) runtimeHandler(ctx context.Context, _ struct{}) (runtimeResponse, error) {
+	active, err := h.active(ctx)
 	if err != nil {
 		h.logger.Warn("failed to load active theme", slog.Any("err", err))
-		http.Error(w, "theme unavailable", http.StatusServiceUnavailable)
-		return
+		return runtimeResponse{}, routes.Error(http.StatusServiceUnavailable, "theme_unavailable", "theme unavailable")
 	}
 	overrides, err := h.themes.Overrides()
 	if err != nil {
 		h.logger.Warn("failed to read administrator CSS", slog.Any("err", err))
-		http.Error(w, "theme unavailable", http.StatusServiceUnavailable)
-		return
+		return runtimeResponse{}, routes.Error(http.StatusServiceUnavailable, "theme_unavailable", "theme unavailable")
 	}
 	var out runtimeResponse
 	if overrides.Enabled {
@@ -43,32 +41,29 @@ func (h *handler) runtimeHandler(w http.ResponseWriter, r *http.Request) {
 		out.Manifest = &active.Manifest
 		out.CSS = string(active.CSS)
 	} else if out.CustomCSS == "" {
-		w.WriteHeader(http.StatusNoContent)
-		return
+		routes.HTTP(ctx).SetStatus(http.StatusNoContent)
 	}
-	response.WriteJSON(w, http.StatusOK, out)
+	return out, nil
+}
+
+func noStore(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
 }
 
 func activeCSSRoute(r *routes.Blueprint, h *handler, method string) {
-	r.Handle(
-		method,
-		"/active.css",
-		"Read active theme CSS",
-		h.activeCSSHandler,
-	)
-}
-
-func activeManifestRoute(r *routes.Blueprint, h *handler, method string) {
-	r.Handle(
-		method,
-		"/active.json",
-		"Read active theme manifest",
-		h.activeManifestHandler,
-	)
+	r.Add(routes.Route{
+		Method:     method,
+		Path:       "/active.css",
+		Summary:    "Read active theme CSS",
+		Handler:    http.HandlerFunc(h.activeCSSHandler),
+		Middleware: []routes.Middleware{noStore},
+	})
 }
 
 func (h *handler) activeCSSHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "text/css; charset=utf-8")
 
 	active, err := h.active(r.Context())
@@ -79,19 +74,20 @@ func (h *handler) activeCSSHandler(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(active.CSS)
 }
 
-func (h *handler) activeManifestHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
+func activeManifestRoute(r *routes.Blueprint, h *handler, method string) {
+	r.Handle(method, "/active.json", "Read active theme manifest", h.activeManifestHandler, routes.Use(noStore))
+}
 
-	active, err := h.active(r.Context())
+func (h *handler) activeManifestHandler(ctx context.Context, _ struct{}) (themefs.Manifest, error) {
+	active, err := h.active(ctx)
 	if err != nil {
 		h.logger.Warn("failed to load active theme, fallback to frontend default", slog.Any("err", err))
 	}
 	if themefs.IsDefault(active.ResolvedID) {
-		http.NotFound(w, r)
-		return
+		return themefs.Manifest{}, routes.Error(http.StatusNotFound, "not_found", "no active theme manifest")
 	}
 
-	response.WriteJSON(w, http.StatusOK, active.Manifest)
+	return active.Manifest, nil
 }
 
 func (h *handler) active(ctx context.Context) (themefs.Active, error) {

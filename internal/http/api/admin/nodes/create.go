@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 
-	"dash/internal/http/httperr"
 	"dash/internal/infra"
 	"dash/internal/model"
 	nodestore "dash/internal/store/node"
@@ -25,9 +24,7 @@ func createRoute(r *routes.Blueprint, h *handler) {
 	)
 }
 
-func (h *handler) createHandler(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-
+func (h *handler) createHandler(ctx context.Context, _ struct{}) (struct{}, error) {
 	var secret string
 	var err error
 	collisions := 0
@@ -48,20 +45,16 @@ func (h *handler) createHandler(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if errors.Is(err, nodestore.ErrFrontCacheUpdate) {
-			httperr.Write(w, http.StatusServiceUnavailable, "redis_cache_error", "sync failed")
-			return
+			return struct{}{}, routes.Error(http.StatusServiceUnavailable, "redis_cache_error", "sync failed")
 		}
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to create server")
-		return
+		return struct{}{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to create server")
 	}
 	if err != nil {
 		if errors.Is(err, nodestore.ErrDuplicateSecret) && collisions > 0 {
-			httperr.Write(w, http.StatusInternalServerError, "secret_collision_exhausted", "failed to allocate secret")
-			return
+			return struct{}{}, routes.Error(http.StatusInternalServerError, "secret_collision_exhausted", "failed to allocate secret")
 		}
-		httperr.Write(w, http.StatusInternalServerError, "secret_generation_failed", "failed to generate secret")
-		return
+		return struct{}{}, routes.Error(http.StatusInternalServerError, "secret_generation_failed", "failed to generate secret")
 	}
 
-	w.WriteHeader(http.StatusNoContent)
+	return struct{}{}, nil
 }

@@ -2,83 +2,58 @@ package frontmetrics
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"sort"
-	"strconv"
 	"time"
 
 	"dash/internal/config"
-	"dash/internal/http/httperr"
 	"dash/internal/infra"
 	"dash/internal/metrics"
 	"dash/internal/store/frontcache"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
-
-type listMode int
-
-const (
-	listModeFull listMode = iota
-	listModePaged
-)
-
-type listInput struct {
-	Mode   listMode
-	Limit  int
-	Offset int
-}
 
 type listResponse struct {
 	SentAt time.Time          `json:"sent_at"`
 	Nodes  []metrics.NodeView `json:"nodes"`
 }
 
+type listRequest struct {
+	Limit  int `query:"limit" min:"1"`
+	Offset int `query:"offset" min:"0"`
+}
+
 func listRoute(r *routes.Blueprint, h *handler) {
 	r.Get("", "List front metrics", h.listHandler)
 }
 
-func (h *handler) listHandler(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+func (h *handler) listHandler(ctx context.Context, req listRequest) (listResponse, error) {
 	authorized := routes.Authenticated(ctx)
 
-	in, err := parseList(r)
-	if err != nil {
-		httperr.TryWrite(w, httperr.InvalidRequest(err))
-		return
+	var nodes []metrics.NodeView
+	var err error
+	if req.Limit > 0 {
+		nodes, err = h.fetchPage(ctx, min(req.Limit, config.FrontMaxLimit), min(req.Offset, 100000), authorized)
+	} else {
+		// Even offset=0 requires a limit.
+		if routes.HTTP(ctx).Request.URL.Query().Has("offset") {
+			return listResponse{}, routes.Error(http.StatusBadRequest, "invalid_request", "invalid request")
+		}
+		nodes, err = h.fetchSnapshot(ctx, authorized)
+		if err == nil {
+			sortByOrder(nodes)
+		}
 	}
-
-	nodes, err := h.fetchNodes(ctx, authorized, in)
 	if err != nil {
-		httperr.TryWrite(w, httperr.ServiceUnavailable(err))
-		return
+		return listResponse{}, routes.Error(http.StatusServiceUnavailable, "service_unavailable", "service unavailable")
 	}
 
 	if nodes == nil {
 		nodes = make([]metrics.NodeView, 0)
 	}
-	response.WriteJSON(w, http.StatusOK, listResponse{SentAt: time.Now().UTC(), Nodes: nodes})
-}
-
-func (h *handler) fetchNodes(ctx context.Context, authorized bool, in listInput) ([]metrics.NodeView, error) {
-	switch in.Mode {
-	case listModeFull:
-		nodes, err := h.fetchSnapshot(ctx, authorized)
-		if err != nil {
-			return nil, err
-		}
-		sortByOrder(nodes)
-		return nodes, nil
-
-	case listModePaged:
-		return h.fetchPage(ctx, in.Limit, in.Offset, authorized)
-
-	default:
-		return nil, errors.New("invalid front list mode")
-	}
+	return listResponse{SentAt: time.Now().UTC(), Nodes: nodes}, nil
 }
 
 func (h *handler) fetchSnapshot(ctx context.Context, authorized bool) ([]metrics.NodeView, error) {
@@ -118,17 +93,6 @@ func (h *handler) fetchPage(ctx context.Context, limit, offset int, authorized b
 	return h.front.FetchFrontNodes(dbCtx, h.staleAfterSec, limit, offset, authorized)
 }
 
-func parseLimit(raw string) (int, error) {
-	n, err := strconv.Atoi(raw)
-	if err != nil || n <= 0 {
-		return 0, errors.New("limit must be a positive integer")
-	}
-	if n > config.FrontMaxLimit {
-		return config.FrontMaxLimit, nil
-	}
-	return n, nil
-}
-
 func nodeIDs(nodes []metrics.NodeView) ([]int64, error) {
 	ids := make([]int64, 0, len(nodes))
 	for _, node := range nodes {
@@ -152,52 +116,6 @@ func filterGuestNodes(nodes []metrics.NodeView, ids []int64, allowed map[int64]s
 		}
 	}
 	return out
-}
-
-func parseOffset(raw string) (int, error) {
-	n, err := strconv.Atoi(raw)
-	if err != nil || n < 0 {
-		return 0, errors.New("offset must be a non-negative integer")
-	}
-	if n > 100000 {
-		return 100000, nil
-	}
-	return n, nil
-}
-
-func parseList(r *http.Request) (listInput, error) {
-	q := r.URL.Query()
-	rawLimit := q.Get("limit")
-	rawOffset := q.Get("offset")
-	_, hasLimit := q["limit"]
-	_, hasOffset := q["offset"]
-
-	if !hasLimit && !hasOffset {
-		return listInput{Mode: listModeFull}, nil
-	}
-
-	if hasOffset && !hasLimit {
-		return listInput{}, errors.New("limit is required when offset is provided")
-	}
-
-	limit, err := parseLimit(rawLimit)
-	if err != nil {
-		return listInput{}, err
-	}
-
-	offset := 0
-	if hasOffset {
-		offset, err = parseOffset(rawOffset)
-		if err != nil {
-			return listInput{}, err
-		}
-	}
-
-	return listInput{
-		Mode:   listModePaged,
-		Limit:  limit,
-		Offset: offset,
-	}, nil
 }
 
 func sortByOrder(nodes []metrics.NodeView) {

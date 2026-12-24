@@ -5,10 +5,8 @@ import (
 	"errors"
 	"net/http"
 
-	"dash/internal/http/httperr"
 	"dash/internal/infra"
 	trafficstore "dash/internal/store/traffic"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -22,36 +20,32 @@ func (h *handler) summaryRoute(r *routes.Blueprint) {
 	)
 }
 
-func (h *handler) summaryHandler(w http.ResponseWriter, r *http.Request) {
-	in, ok := h.readQuery(w, r, false)
-	if !ok {
-		return
+func (h *handler) summaryHandler(ctx context.Context, req trafficRequest) (summaryView, error) {
+	in, err := h.readQuery(ctx, req, false)
+	if err != nil {
+		return summaryView{}, err
 	}
 
-	serverName, err := infra.WithPGReadTimeout(r.Context(), func(c context.Context) (string, error) {
+	serverName, err := infra.WithPGReadTimeout(ctx, func(c context.Context) (string, error) {
 		return h.traffic.TrafficServerName(c, in.ServerID)
 	})
 	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch traffic server")
-		return
+		return summaryView{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to fetch traffic server")
 	}
 
 	q, err := queryFromInput(in, h.location)
 	if err != nil {
-		httperr.TryWrite(w, httperr.ServiceUnavailable(err))
-		return
+		return summaryView{}, routes.Error(http.StatusServiceUnavailable, "service_unavailable", "service unavailable")
 	}
-	q.P95Enabled, err = h.loadP95Enabled(r.Context(), in)
+	q.P95Enabled, err = h.loadP95Enabled(ctx, in)
 	if err != nil {
-		httperr.TryWrite(w, httperr.ServiceUnavailable(err))
-		return
+		return summaryView{}, routes.Error(http.StatusServiceUnavailable, "service_unavailable", "service unavailable")
 	}
-	summary, err := infra.WithPGReadTimeout(r.Context(), func(c context.Context) (trafficstore.TrafficSummary, error) {
+	summary, err := infra.WithPGReadTimeout(ctx, func(c context.Context) (trafficstore.TrafficSummary, error) {
 		return h.traffic.TrafficSummary(c, q)
 	})
 	if err != nil && !errors.Is(err, trafficstore.ErrNoTrafficData) {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch traffic summary")
-		return
+		return summaryView{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to fetch traffic summary")
 	}
-	response.WriteJSON(w, http.StatusOK, summaryViewWithServerName(summary, q.DirectionMode, serverName))
+	return summaryViewWithServerName(summary, q.DirectionMode, serverName), nil
 }

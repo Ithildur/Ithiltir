@@ -8,11 +8,8 @@ import (
 	"net/http"
 
 	"dash/internal/config"
-	"dash/internal/http/httperr"
-	"dash/internal/http/request"
 	"dash/internal/infra"
 	nodestore "dash/internal/store/node"
-	"github.com/Ithildur/EiluneKit/http/middleware"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -25,39 +22,30 @@ func displayOrderRoute(r *routes.Blueprint, h *handler) {
 		"/display-order",
 		"Update node display order",
 		h.displayOrderHandler,
-		routes.Use(middleware.RequireJSONBody),
 	)
 }
 
-func (h *handler) displayOrderHandler(w http.ResponseWriter, r *http.Request) {
-	var in displayOrderInput
-	if ok := request.DecodeJSONOrWriteError(w, r, &in); !ok {
-		return
-	}
-
+func (h *handler) displayOrderHandler(ctx context.Context, in displayOrderInput) (struct{}, error) {
 	ids, err := normalizeIDList(in.IDs)
 	if err != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_ids", err.Error())
-		return
+		return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_ids", err.Error())
 	}
 
-	dbCtx, cancel := context.WithTimeout(r.Context(), config.PGWriteTimeout)
+	dbCtx, cancel := context.WithTimeout(ctx, config.PGWriteTimeout)
 	defer cancel()
 	err = h.store.UpdateDisplayOrder(dbCtx, ids)
 	cancel()
 	if err != nil {
 		if errors.Is(err, nodestore.ErrFrontCacheUpdate) {
-			infra.WithModule("admin.nodes").Warn(r.Context(), "front cache sync failed after display order update", err,
+			infra.WithModule("admin.nodes").Warn(ctx, "front cache sync failed after display order update", err,
 				slog.Int("count", len(ids)),
 			)
-			httperr.Write(w, http.StatusServiceUnavailable, "redis_cache_error", "sync failed")
-			return
+			return struct{}{}, routes.Error(http.StatusServiceUnavailable, "redis_cache_error", "sync failed")
 		}
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to update display order")
-		return
+		return struct{}{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to update display order")
 	}
 
-	w.WriteHeader(http.StatusNoContent)
+	return struct{}{}, nil
 }
 
 func normalizeIDList(in []int64) ([]int64, error) {

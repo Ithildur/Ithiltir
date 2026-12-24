@@ -1,13 +1,12 @@
 package themes
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"slices"
 
-	"dash/internal/http/httperr"
 	themefs "dash/internal/theme"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -24,20 +23,20 @@ func listRoute(r *routes.Blueprint, h *handler) {
 	)
 }
 
-func (h *handler) listHandler(w http.ResponseWriter, r *http.Request) {
+func (h *handler) listHandler(ctx context.Context, _ struct{}) ([]packageView, error) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	state, err := h.loadActiveThemeState(r.Context())
+	state, err := h.loadActiveThemeState(ctx)
 	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to load active theme")
-		return
+		return nil, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to load active theme")
 	}
+	const warningHeader = "X-Dash-Warning"
 	switch state.State {
 	case themefs.ActiveMissing:
-		httperr.WriteWarningHeader(w, "theme_active_missing")
+		routes.HTTP(ctx).Header().Set(warningHeader, "theme_active_missing")
 	case themefs.ActiveBroken:
-		httperr.WriteWarningHeader(w, "theme_active_broken")
-		h.logger.Warn(r.Context(),
+		routes.HTTP(ctx).Header().Set(warningHeader, "theme_active_broken")
+		h.logger.Warn(ctx,
 			"active theme package is broken",
 			state.Err,
 			slog.String("theme_id", state.ConfiguredID),
@@ -46,16 +45,14 @@ func (h *handler) listHandler(w http.ResponseWriter, r *http.Request) {
 
 	custom, warnings, err := h.themes.ListCustomWithWarnings()
 	if err != nil {
-		httperr.Write(
-			w,
+		return nil, routes.Error(
 			http.StatusInternalServerError,
 			"theme_storage_unavailable",
 			"failed to list themes",
 		)
-		return
 	}
 	for _, warning := range warnings {
-		h.logger.Warn(r.Context(),
+		h.logger.Warn(ctx,
 			"theme package warning",
 			warning.Err,
 			slog.String("theme_id", warning.ID),
@@ -64,8 +61,7 @@ func (h *handler) listHandler(w http.ResponseWriter, r *http.Request) {
 
 	builtin, err := themefs.ListBuiltin()
 	if err != nil {
-		httperr.Write(w, http.StatusInternalServerError, "theme_unavailable", "failed to load builtin themes")
-		return
+		return nil, routes.Error(http.StatusInternalServerError, "theme_unavailable", "failed to load builtin themes")
 	}
 
 	items := make([]packageView, 0, len(custom)+len(builtin)+1)
@@ -89,7 +85,7 @@ func (h *handler) listHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	items = markActiveIssue(items, state)
 
-	response.WriteJSON(w, http.StatusOK, items)
+	return items, nil
 }
 
 func markActiveIssue(items []packageView, state themefs.Active) []packageView {

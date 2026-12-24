@@ -4,71 +4,53 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"time"
 
-	"dash/internal/config"
-	"dash/internal/http/httperr"
 	"dash/internal/http/request"
 	"dash/internal/nodeingest"
 	"dash/internal/virt"
-	"github.com/Ithildur/EiluneKit/http/decoder"
 	"github.com/Ithildur/EiluneKit/http/middleware"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
 type handler struct {
-	ingest     *nodeingest.Receiver
-	failedAuth http.Handler
+	ingest *nodeingest.Receiver
 }
 
-func Router(ingest *nodeingest.Receiver, failedAuth http.Handler) *routes.Blueprint {
-	h := &handler{ingest: ingest, failedAuth: failedAuth}
-	r := routes.NewBlueprint(routes.DefaultMiddleware(middleware.LimitBody(virt.MaxBytes)))
+func Router(ingest *nodeingest.Receiver, requireNode routes.Middleware) *routes.Blueprint {
+	h := &handler{ingest: ingest}
+	r := routes.NewBlueprint(routes.DefaultMiddleware(middleware.LimitBody(virt.MaxBytes), requireNode))
 	virtRoute(r, h)
 	return r
 }
 
 func virtRoute(r *routes.Blueprint, h *handler) {
-	r.Post("", "Push VM snapshot", h.virtHandler)
+	r.Post("", "Push VM snapshot", h.virtHandler, routes.MapBindingError(bindingError))
 }
 
-func (h *handler) virtHandler(w http.ResponseWriter, r *http.Request) {
-	defer r.Body.Close()
-	now := time.Now().UTC()
-	ctx, cancel := context.WithDeadline(r.Context(), now.Add(config.PGWriteTimeout))
-	defer cancel()
-	secret := r.Header.Get(request.NodeSecretHeader)
-	server, err := h.ingest.Authenticate(ctx, secret)
-	if err != nil {
-		h.writeError(w, r, err)
-		return
+func bindingError(_ *http.Request, f routes.BindingError) error {
+	switch f.Kind {
+	case routes.BodyTooLarge:
+		return routes.Error(http.StatusRequestEntityTooLarge, "body_too_large", "VM snapshot exceeds limit")
+	case routes.InvalidJSON:
+		return routes.Error(http.StatusBadRequest, "invalid_virt", "invalid VM snapshot")
+	default:
+		return nil
 	}
-	var snapshot virt.Snapshot
-	if err := decoder.DecodeJSONBody(r, &snapshot); err != nil {
-		if errors.Is(err, decoder.ErrBodyTooLarge) {
-			httperr.Write(w, http.StatusRequestEntityTooLarge, "body_too_large", "VM snapshot exceeds limit")
-		} else {
-			httperr.Write(w, http.StatusBadRequest, "invalid_virt", "invalid VM snapshot")
-		}
-		return
-	}
-	if err := h.ingest.Virt(ctx, server.ID, secret, snapshot, now); err != nil {
-		h.writeError(w, r, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *handler) writeError(w http.ResponseWriter, r *http.Request, err error) {
+func (h *handler) virtHandler(ctx context.Context, snapshot virt.Snapshot) (struct{}, error) {
+	node := request.NodeFromContext(ctx)
+	err := h.ingest.Virt(ctx, node.Server.ID, node.Server.Secret, snapshot, node.ReceivedAt)
+	if err == nil {
+		return struct{}{}, nil
+	}
 	if failure, ok := errors.AsType[*nodeingest.Error](err); ok {
 		switch failure.Code {
 		case "unauthorized":
-			h.failedAuth.ServeHTTP(w, r)
-			return
+			return struct{}{}, routes.Error(http.StatusUnauthorized, "unauthorized", "unauthorized")
 		case "invalid_virt":
-			httperr.Write(w, http.StatusBadRequest, "invalid_virt", "invalid VM snapshot")
-			return
+			return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_virt", "invalid VM snapshot")
 		}
 	}
-	httperr.Write(w, http.StatusServiceUnavailable, "virt_unavailable", "VM snapshot storage unavailable")
+	return struct{}{}, routes.Error(http.StatusServiceUnavailable, "virt_unavailable", "VM snapshot storage unavailable")
 }

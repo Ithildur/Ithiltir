@@ -7,9 +7,6 @@ import (
 	"time"
 
 	updater "dash/internal/dashupdate"
-	"dash/internal/http/httperr"
-	"dash/internal/http/request"
-	"github.com/Ithildur/EiluneKit/http/middleware"
 	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
@@ -20,6 +17,45 @@ const (
 	updateRunLimit   = 30 * time.Second
 )
 
+func statusRoute(r *routes.Blueprint, h *handler) {
+	r.Get("/status", "Get Dash update status", h.statusHandler)
+}
+
+func (h *handler) statusHandler(ctx context.Context, _ struct{}) (updater.State, error) {
+	return h.runner.Status(ctx), nil
+}
+
+type checkRequest struct {
+	Channel updater.Channel `query:"channel"`
+}
+
+func checkRoute(r *routes.Blueprint, h *handler) {
+	r.Get("/check", "Check Dash update version", h.checkHandler)
+}
+
+func (h *handler) checkHandler(ctx context.Context, in checkRequest) (updater.Check, error) {
+	channel := updater.ChannelRelease
+	if raw := in.Channel; raw != "" {
+		normalized, ok := updater.ParseChannel(raw)
+		if !ok {
+			return updater.Check{}, routes.Error(http.StatusBadRequest, "invalid_fields", "invalid channel")
+		}
+		channel = normalized
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, updateCheckLimit)
+	defer cancel()
+	out, err := h.runner.Check(ctx, channel)
+	if err != nil {
+		if errors.Is(err, updater.ErrUnavailable) && ctx.Err() == nil {
+			return updater.Check{}, routes.Error(http.StatusServiceUnavailable, "dash_update_unavailable", err.Error())
+		}
+		return updater.Check{}, routes.Error(http.StatusBadGateway, "dash_update_check_failed", "failed to check dash update")
+	}
+
+	return out, nil
+}
+
 type updateRunInput struct {
 	Action                  updater.Action  `json:"action"`
 	Channel                 updater.Channel `json:"channel"`
@@ -29,71 +65,25 @@ type updateRunInput struct {
 	ExpectedInstallRevision string          `json:"expected_install_revision"`
 }
 
-func statusRoute(r *routes.Blueprint, h *handler) {
-	r.Get(
-		"/status",
-		"Get Dash update status",
-		h.statusHandler,
-	)
-}
-
-func checkRoute(r *routes.Blueprint, h *handler) {
-	r.Get(
-		"/check",
-		"Check Dash update version",
-		h.checkHandler,
-	)
-}
-
 func runRoute(r *routes.Blueprint, h *handler) {
-	r.Post(
-		"/run",
-		"Run Dash update",
-		h.runHandler,
-		routes.Use(middleware.RequireJSONBody),
+	r.Post("/run", "Run Dash update", h.runHandler,
+		routes.Use(runDeadline),
+		routes.SuccessStatus(http.StatusAccepted),
+		routes.JSONResponse(http.StatusConflict, "Running job state or dash_update_current error", routes.SchemaOf[map[string]any]("")),
 	)
 }
 
-func (h *handler) statusHandler(w http.ResponseWriter, r *http.Request) {
-	response.WriteJSON(w, http.StatusOK, h.runner.Status(r.Context()))
-}
-
-func (h *handler) checkHandler(w http.ResponseWriter, r *http.Request) {
-	channel := updater.ChannelRelease
-	if raw := r.URL.Query().Get("channel"); raw != "" {
-		normalized, ok := updater.ParseChannel(updater.Channel(raw))
-		if !ok {
-			httperr.Write(w, http.StatusBadRequest, "invalid_fields", "invalid channel")
+func runDeadline(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(updateRunLimit)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			response.WriteJSONError(w, http.StatusServiceUnavailable, "dash_update_unavailable", "failed to establish dash update response deadline")
 			return
 		}
-		channel = normalized
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), updateCheckLimit)
-	defer cancel()
-	out, err := h.runner.Check(ctx, channel)
-	if err != nil {
-		if errors.Is(err, updater.ErrUnavailable) && ctx.Err() == nil {
-			httperr.Write(w, http.StatusServiceUnavailable, "dash_update_unavailable", err.Error())
-			return
-		}
-		httperr.Write(w, http.StatusBadGateway, "dash_update_check_failed", "failed to check dash update")
-		return
-	}
-
-	response.WriteJSON(w, http.StatusOK, out)
+		next.ServeHTTP(w, r)
+	})
 }
 
-func (h *handler) runHandler(w http.ResponseWriter, r *http.Request) {
-	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(updateRunLimit)); err != nil && !errors.Is(err, http.ErrNotSupported) {
-		httperr.Write(w, http.StatusServiceUnavailable, "dash_update_unavailable", "failed to establish dash update response deadline")
-		return
-	}
-	var in updateRunInput
-	if ok := request.DecodeJSONOrWriteError(w, r, &in); !ok {
-		return
-	}
-
+func (h *handler) runHandler(ctx context.Context, in updateRunInput) (updater.State, error) {
 	input := updater.RunInput{
 		Action:                  in.Action,
 		Channel:                 in.Channel,
@@ -102,36 +92,35 @@ func (h *handler) runHandler(w http.ResponseWriter, r *http.Request) {
 		ExpectedCurrentVersion:  in.ExpectedCurrentVersion,
 		ExpectedInstallRevision: in.ExpectedInstallRevision,
 	}
-	prepareCtx, cancelPrepare := context.WithTimeout(r.Context(), updateCheckLimit)
+	prepareCtx, cancelPrepare := context.WithTimeout(ctx, updateCheckLimit)
 	plan, err := h.runner.Prepare(prepareCtx, input)
 	cancelPrepare()
 	if err != nil {
-		writeRunError(w, updater.State{}, err)
-		return
+		return updater.State{}, runError(err)
 	}
 
-	startCtx, cancelStart := context.WithTimeout(r.Context(), updateStartLimit)
+	startCtx, cancelStart := context.WithTimeout(ctx, updateStartLimit)
 	status, err := h.runner.StartPrepared(startCtx, plan)
 	cancelStart()
-	if err != nil {
-		writeRunError(w, status, err)
-		return
+	if errors.Is(err, updater.ErrRunning) {
+		routes.HTTP(ctx).SetStatus(http.StatusConflict)
+		return status, nil
 	}
-
-	response.WriteJSON(w, http.StatusAccepted, status)
+	if err != nil {
+		return updater.State{}, runError(err)
+	}
+	return status, nil
 }
 
-func writeRunError(w http.ResponseWriter, status updater.State, err error) {
+func runError(err error) error {
 	switch {
-	case errors.Is(err, updater.ErrRunning):
-		response.WriteJSON(w, http.StatusConflict, status)
 	case errors.Is(err, updater.ErrAlreadyCurrent):
-		httperr.Write(w, http.StatusConflict, "dash_update_current", err.Error())
+		return routes.Error(http.StatusConflict, "dash_update_current", err.Error())
 	case errors.Is(err, updater.ErrUnavailable):
-		httperr.Write(w, http.StatusServiceUnavailable, "dash_update_unavailable", err.Error())
+		return routes.Error(http.StatusServiceUnavailable, "dash_update_unavailable", err.Error())
 	case errors.Is(err, updater.ErrInvalidRequest):
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", err.Error())
+		return routes.Error(http.StatusBadRequest, "invalid_fields", err.Error())
 	default:
-		httperr.Write(w, http.StatusServiceUnavailable, "dash_update_failed", "failed to start dash update")
+		return routes.Error(http.StatusServiceUnavailable, "dash_update_failed", "failed to start dash update")
 	}
 }

@@ -7,15 +7,13 @@ import (
 
 	"dash/internal/alertspec"
 	"dash/internal/config"
-	"dash/internal/http/httperr"
-	"dash/internal/http/request"
-	"github.com/Ithildur/EiluneKit/http/middleware"
 	"github.com/Ithildur/EiluneKit/http/routes"
 
 	"gorm.io/gorm"
 )
 
 type updateInput struct {
+	ID              int64    `path:"id" min:"1"`
 	Name            *string  `json:"name"`
 	Enabled         *bool    `json:"enabled"`
 	Metric          *string  `json:"metric"`
@@ -32,48 +30,31 @@ func updateRoute(r *routes.Blueprint, h *handler) {
 		"/{id}",
 		"Update alert rule",
 		h.updateHandler,
-		routes.Use(middleware.RequireJSONBody),
 	)
 }
 
-func (h *handler) updateHandler(w http.ResponseWriter, r *http.Request, rawID string) {
-	id, err := request.ParseIDInt64(rawID)
-	if err != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_id", "invalid id")
-		return
-	}
-
-	var in updateInput
-	if ok := request.DecodeJSONOrWriteError(w, r, &in); !ok {
-		return
-	}
-
+func (h *handler) updateHandler(ctx context.Context, in updateInput) (struct{}, error) {
 	patch, hasUpdates, err := patchFromInput(in)
 	if err != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", err.Error())
-		return
+		return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_fields", err.Error())
 	}
 	if !hasUpdates {
-		httperr.Write(w, http.StatusBadRequest, "no_fields", "no fields to update")
-		return
+		return struct{}{}, routes.Error(http.StatusBadRequest, "no_fields", "no fields to update")
 	}
 
-	dbCtx, cancel := context.WithTimeout(r.Context(), config.PGWriteTimeout)
+	dbCtx, cancel := context.WithTimeout(ctx, config.PGWriteTimeout)
 	defer cancel()
-	err = h.store.PatchRule(dbCtx, id, patch)
+	err = h.store.PatchRule(dbCtx, in.ID, patch)
 	cancel()
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			httperr.Write(w, http.StatusNotFound, "not_found", "rule not found")
-			return
+			return struct{}{}, routes.Error(http.StatusNotFound, "not_found", "rule not found")
 		}
 		if alertspec.IsValidationError(err) {
-			httperr.Write(w, http.StatusBadRequest, "invalid_fields", err.Error())
-			return
+			return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_fields", err.Error())
 		}
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to update rule")
-		return
+		return struct{}{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to update rule")
 	}
 
-	w.WriteHeader(http.StatusNoContent)
+	return struct{}{}, nil
 }

@@ -4,14 +4,13 @@ import (
 	"bytes"
 	"encoding/json/v2"
 	"maps"
-	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strconv"
 	"testing"
 	"time"
 
-	nodevirt "dash/internal/http/api/node/virt"
+	nodeapi "dash/internal/http/api/node"
 	publicvirt "dash/internal/http/api/virt"
 	"dash/internal/nodeingest"
 	"dash/internal/store"
@@ -30,7 +29,7 @@ func TestIntegrationVirtLifecycle(t *testing.T) {
 	}
 	root := routes.NewBlueprint()
 	ingest := nodeingest.New(st.Node, st.Metric, st.Front, st.Alert, nil, 0)
-	root.Include("/api/node/virt", nodevirt.Router(ingest, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(401) })))
+	root.Include("/api/node", nodeapi.Router(ingest, nil))
 	root.Include("/api/virt", publicvirt.Router(st, nil))
 	router, err := routes.NewHandler(root.Routes(), routes.HandlerOptions{})
 	if err != nil {

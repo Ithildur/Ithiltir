@@ -5,10 +5,9 @@ import (
 	"net/http"
 
 	"dash/internal/config"
-	"dash/internal/http/httperr"
 	"dash/internal/http/request"
+	"dash/internal/metrics"
 	"dash/internal/store/frontcache"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -27,22 +26,15 @@ func nodeRoute(r *routes.Blueprint, h *handler) {
 	r.Get("", "Get front node metrics", h.nodeHandler)
 }
 
-func (h *handler) nodeHandler(w http.ResponseWriter, r *http.Request, rawID string) {
-	id, err := request.ParseIDInt64(rawID)
-	if err != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_id", "invalid node id")
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), config.PGReadTimeout)
+func (h *handler) nodeHandler(ctx context.Context, in request.IDPath) (*metrics.NodeView, error) {
+	ctx, cancel := context.WithTimeout(ctx, config.PGReadTimeout)
 	defer cancel()
-	node, err := h.front.FetchFrontNode(ctx, id, h.staleAfterSec, routes.Authenticated(ctx))
+	node, err := h.front.FetchFrontNode(ctx, in.ID, h.staleAfterSec, routes.Authenticated(ctx))
 	if err != nil {
-		httperr.TryWrite(w, httperr.ServiceUnavailable(err))
-		return
+		return nil, routes.Error(http.StatusServiceUnavailable, "service_unavailable", "service unavailable")
 	}
 	if node == nil {
-		httperr.TryWrite(w, httperr.NotFound(nil))
-		return
+		return nil, routes.Error(http.StatusNotFound, "not_found", "resource not found")
 	}
-	response.WriteJSON(w, http.StatusOK, node)
+	return node, nil
 }

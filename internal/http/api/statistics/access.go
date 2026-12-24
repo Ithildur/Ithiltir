@@ -5,11 +5,9 @@ import (
 	"net/http"
 
 	"dash/internal/config"
-	"dash/internal/http/httperr"
 	"dash/internal/store"
 	"dash/internal/store/metricdata"
 	trafficstore "dash/internal/store/traffic"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -30,13 +28,12 @@ func (h *handler) accessRoute(r *routes.Blueprint) {
 	)
 }
 
-func (h *handler) accessHandler(w http.ResponseWriter, r *http.Request) {
-	out, err := loadAccess(r.Context(), h.store)
+func (h *handler) accessHandler(ctx context.Context, _ struct{}) (accessView, error) {
+	out, err := loadAccess(ctx, h.store)
 	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch access settings")
-		return
+		return accessView{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to fetch access settings")
 	}
-	response.WriteJSON(w, http.StatusOK, out)
+	return out, nil
 }
 
 func loadAccess(ctx context.Context, st *store.Stores) (accessView, error) {

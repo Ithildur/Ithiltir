@@ -192,11 +192,14 @@ func main() {
 	}
 	var tokenStore authstore.SessionStore
 	if redisClient != nil {
-		tokenStore = redissession.New(redisClient, redissession.Options{
+		tokenStore, err = redissession.New(redisClient, redissession.Options{
 			Prefix:       cachekeys.RedisKeyAuthTokenPrefix,
 			ReadTimeout:  cfg.Redis.ReadTimeoutDur,
 			WriteTimeout: cfg.Redis.WriteTimeoutDur,
 		})
+		if err != nil {
+			infra.Fatal("init redis session store failed", err)
+		}
 	} else {
 		tokenStore = authstore.NewMemoryStore()
 	}

@@ -1,11 +1,11 @@
 package front
 
 import (
+	"context"
 	"net/http"
 
-	"dash/internal/http/httperr"
 	"dash/internal/infra"
-	"github.com/Ithildur/EiluneKit/http/response"
+	"dash/internal/store/system"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -18,11 +18,10 @@ func (h *handler) brandRoute(r *routes.Blueprint) {
 	)
 }
 
-func (h *handler) brandHandler(w http.ResponseWriter, r *http.Request) {
-	brand, err := infra.WithPGReadTimeout(r.Context(), h.system.GetSiteBrand)
+func (h *handler) brandHandler(ctx context.Context, _ struct{}) (system.SiteBrand, error) {
+	brand, err := infra.WithPGReadTimeout(ctx, h.system.GetSiteBrand)
 	if err != nil {
-		httperr.TryWrite(w, httperr.ServiceUnavailable(err))
-		return
+		return system.SiteBrand{}, routes.Error(http.StatusServiceUnavailable, "service_unavailable", "service unavailable")
 	}
-	response.WriteJSON(w, http.StatusOK, brand)
+	return brand, nil
 }

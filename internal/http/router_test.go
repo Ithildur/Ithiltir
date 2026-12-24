@@ -93,6 +93,11 @@ func TestHTTPRoutes(t *testing.T) {
 	}{
 		{"GET", "/api/version", 200, "", nil},
 		{"GET", "/api/version/", 200, "", nil},
+		{"GET", "/api/front/metrics?limit=1&limit=2", 400, "invalid_request", nil},
+		{"GET", "/api/front/metrics?offset=0", 400, "invalid_request", nil},
+		{"GET", "/api/front/metrics?limit=0", 400, "invalid_request", nil},
+		{"GET", "/api/front/metrics?limit=10&offset=-1", 400, "invalid_request", nil},
+		{"GET", "/api/statistics/traffic/monthly?server_id=1&iface=eth0&months=25", 400, "invalid_request", nil},
 		{"GET", "/api", 404, "not_found", nil},
 		{"GET", "/api/missing", 404, "not_found", nil},
 		{"POST", "/api/missing", 404, "not_found", nil},
@@ -109,6 +114,7 @@ func TestHTTPRoutes(t *testing.T) {
 		{"GET", "/api/auth/sessions", 401, "unauthorized", nil},
 		{"GET", "/api/virt/1/vms/100/history", 401, "unauthorized", nil},
 		{"PATCH", "/api/admin/nodes/1", 401, "unauthorized", nil},
+		{"PATCH", "/api/admin/nodes/bad", 401, "unauthorized", nil},
 		{"PATCH", "/api/admin/nodes/1/", 401, "unauthorized", nil},
 		{"DELETE", "/api/admin/nodes/1", 401, "unauthorized", nil},
 		{"DELETE", "/api/admin/nodes/1/", 401, "unauthorized", nil},
@@ -298,7 +304,9 @@ func TestHTTPAPIRequests(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r = httptest.NewRequest("PUT", "/api/admin/system/theme-css", strings.NewReader(string(body)))
+		// Clients may send fields introduced by a newer version.
+		payload := strings.TrimSuffix(string(body), "}") + `,"future_field":true}`
+		r = httptest.NewRequest("PUT", "/api/admin/system/theme-css", strings.NewReader(payload))
 		r.Header.Set("Authorization", "Bearer "+session.AccessToken)
 		r.Header.Set("Content-Type", "application/json")
 		w = httptest.NewRecorder()
@@ -328,6 +336,34 @@ func TestHTTPAPIRequests(t *testing.T) {
 			if w.Code != 400 || !strings.Contains(w.Body.String(), `"code":"invalid_id"`) {
 				t.Fatalf("dynamic path %s %s = %d %s", method, path, w.Code, w.Body)
 			}
+		}
+	}
+	for _, tc := range []struct{ method, path, body, code string }{
+		{"POST", "/api/auth/login", "null", "invalid_json"},
+		{"POST", "/api/auth/login", "{", "invalid_json"},
+		{"POST", "/api/auth/login", "{}", "invalid_persistence"},
+		{"GET", "/api/admin/alerts/events?server_id=0", "", "invalid_request"},
+		{"GET", "/api/admin/alerts/events?limit=", "", "invalid_request"},
+		{"PATCH", "/api/admin/nodes/1", "{", "invalid_request"},
+		{"PATCH", "/api/admin/nodes/1", "null", "invalid_request"},
+		{"PATCH", "/api/admin/nodes/0", "{}", "invalid_id"},
+		{"PATCH", "/api/admin/nodes/0", "{", "invalid_id"},
+		{"PATCH", "/api/admin/nodes/1", `{"id":0,"vm_cpu_threshold":101}`, "invalid_vm_threshold"},
+		{"PUT", "/api/admin/alerts/channels/1", `{"name":"test","type":"webhook","enabled":"true"}`, "invalid_request"},
+		{"PUT", "/api/admin/alerts/channels/1", `{"name":"test","type":"invalid","enabled":true}`, "invalid_fields"},
+		{"GET", "/api/virt/1/vms/bad/history", "", "invalid_query"},
+		{"GET", "/api/virt/1/vms/4294967296/history", "", "invalid_query"},
+	} {
+		r := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+		r.Header.Set("Authorization", "Bearer "+session.AccessToken)
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		var failure struct {
+			Code string `json:"code"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &failure); err != nil || w.Code != 400 || failure.Code != tc.code {
+			t.Fatalf("%s %s body %q = %d %s, want 400 %s", tc.method, tc.path, tc.body, w.Code, w.Body, tc.code)
 		}
 	}
 	for _, path := range []string{"/api/node/identity", "/api/node/metrics", "/api/node/static"} {
@@ -434,14 +470,13 @@ func TestHTTPRecovery(t *testing.T) {
 			name = "after headers"
 		}
 		t.Run(name, func(t *testing.T) {
-			root := routes.NewBlueprint()
-			root.Get("/api/panic", "", func(w http.ResponseWriter, _ *http.Request) {
+			panicHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				if started {
 					_, _ = w.Write([]byte("partial"))
 				}
 				panic("request failed")
 			})
-			routeList := root.Routes()
+			routeList := []routes.Route{{Method: http.MethodGet, Path: "/api/panic", Handler: panicHandler}}
 			handler, err := routes.NewHandler(routeList, handlerOptions(&config.Config{}, fallback{
 				page: http.NotFoundHandler(), deploy: http.NotFoundHandler(),
 			}, routeList))

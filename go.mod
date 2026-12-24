@@ -3,7 +3,7 @@ module dash
 go 1.27.5
 
 require (
-	github.com/Ithildur/EiluneKit v0.4.6
+	github.com/Ithildur/EiluneKit v0.6.0-beta.1
 	github.com/alicebob/miniredis/v2 v2.41.0
 	github.com/google/uuid v1.6.0
 	github.com/gotd/td v0.180.0

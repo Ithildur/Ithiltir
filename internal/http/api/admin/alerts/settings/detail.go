@@ -1,13 +1,12 @@
 package settings
 
 import (
+	"context"
 	"net/http"
 	"time"
 
-	"dash/internal/http/httperr"
 	"dash/internal/infra"
 	alertstore "dash/internal/store/alert"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -31,23 +30,21 @@ func detailRoute(r *routes.Blueprint, h *handler) {
 	)
 }
 
-func (h *handler) detailHandler(w http.ResponseWriter, r *http.Request) {
-	item, err := infra.WithPGReadTimeout(r.Context(), h.store.GetSettings)
+func (h *handler) detailHandler(ctx context.Context, _ struct{}) (settingsView, error) {
+	item, err := infra.WithPGReadTimeout(ctx, h.store.GetSettings)
 	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch settings")
-		return
+		return settingsView{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to fetch settings")
 	}
 
 	ids, err := alertstore.DecodeChannelIDs(item.ChannelIDs)
 	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to parse settings")
-		return
+		return settingsView{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to parse settings")
 	}
 
-	response.WriteJSON(w, http.StatusOK, settingsView{
+	return settingsView{
 		Enabled:    item.Enabled,
 		ChannelIDs: ids,
 		CreatedAt:  item.CreatedAt.Format(time.RFC3339),
 		UpdatedAt:  item.UpdatedAt.Format(time.RFC3339),
-	})
+	}, nil
 }

@@ -1,6 +1,7 @@
 package nodes
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/http"
@@ -8,10 +9,8 @@ import (
 	"path"
 	"strings"
 
-	"dash/internal/http/httperr"
 	"dash/internal/nodeupdate"
 	"dash/internal/version"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -35,11 +34,10 @@ func deployRoute(r *routes.Blueprint, h *handler) {
 
 // deployHandler returns node deployment script URLs and command prefixes. The
 // caller completes each prefix with the node secret.
-func (h *handler) deployHandler(w http.ResponseWriter, r *http.Request) {
+func (h *handler) deployHandler(context.Context, struct{}) (deployView, error) {
 	cfg := h.config
 	if cfg == nil {
-		httperr.Write(w, http.StatusInternalServerError, "config_unavailable", "config is not configured")
-		return
+		return deployView{}, routes.Error(http.StatusInternalServerError, "config_unavailable", "config is not configured")
 	}
 
 	publicScheme := cfg.App.PublicURLScheme
@@ -69,7 +67,7 @@ func (h *handler) deployHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := deployView{Scripts: scripts, PVE: nodeupdate.BundledPVE(version.BundledNodeString())}
-	response.WriteJSON(w, http.StatusOK, resp)
+	return resp, nil
 }
 
 func scriptURL(scheme, host, basePath, platform, file string) string {

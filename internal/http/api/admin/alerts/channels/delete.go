@@ -6,7 +6,6 @@ import (
 	"net/http"
 
 	"dash/internal/config"
-	"dash/internal/http/httperr"
 	"dash/internal/http/request"
 	"github.com/Ithildur/EiluneKit/http/routes"
 
@@ -21,25 +20,17 @@ func deleteRoute(r *routes.Blueprint, h *handler) {
 	)
 }
 
-func (h *handler) deleteHandler(w http.ResponseWriter, r *http.Request, rawID string) {
-	id, err := request.ParseIDInt64(rawID)
-	if err != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_id", "invalid id")
-		return
-	}
-
-	dbCtx, cancel := context.WithTimeout(r.Context(), config.PGWriteTimeout)
+func (h *handler) deleteHandler(ctx context.Context, in request.IDPath) (struct{}, error) {
+	dbCtx, cancel := context.WithTimeout(ctx, config.PGWriteTimeout)
 	defer cancel()
-	err = h.store.DeleteChannel(dbCtx, id)
+	err := h.store.DeleteChannel(dbCtx, in.ID)
 	cancel()
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			httperr.Write(w, http.StatusNotFound, "not_found", "channel not found")
-			return
+			return struct{}{}, routes.Error(http.StatusNotFound, "not_found", "channel not found")
 		}
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to delete channel")
-		return
+		return struct{}{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to delete channel")
 	}
 
-	w.WriteHeader(http.StatusNoContent)
+	return struct{}{}, nil
 }

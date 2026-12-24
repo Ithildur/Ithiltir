@@ -6,10 +6,7 @@ import (
 	"net/http"
 
 	"dash/internal/config"
-	"dash/internal/http/httperr"
-	"dash/internal/http/request"
 	alertstore "dash/internal/store/alert"
-	"github.com/Ithildur/EiluneKit/http/middleware"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -23,43 +20,32 @@ func replaceRoute(r *routes.Blueprint, h *handler) {
 		"/",
 		"Replace alert settings",
 		h.replaceHandler,
-		routes.Use(middleware.RequireJSONBody),
 	)
 	r.Put(
 		"",
 		"Replace alert settings",
 		h.replaceHandler,
-		routes.Use(middleware.RequireJSONBody),
 	)
 }
 
-func (h *handler) replaceHandler(w http.ResponseWriter, r *http.Request) {
-	var in replaceInput
-	if ok := request.DecodeJSONOrWriteError(w, r, &in); !ok {
-		return
-	}
-
+func (h *handler) replaceHandler(ctx context.Context, in replaceInput) (struct{}, error) {
 	if in.Enabled == nil || in.ChannelIDs == nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", "enabled and channel_ids are required")
-		return
+		return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_fields", "enabled and channel_ids are required")
 	}
 
 	ids, err := normalizeIDs(*in.ChannelIDs)
 	if err != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", err.Error())
-		return
+		return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_fields", err.Error())
 	}
 
-	if err := saveSettings(r.Context(), h.store, *in.Enabled, ids); err != nil {
+	if err := saveSettings(ctx, h.store, *in.Enabled, ids); err != nil {
 		if errors.Is(err, alertstore.ErrUnknownChannel) {
-			httperr.Write(w, http.StatusBadRequest, "invalid_fields", "channel_ids contains unknown channel")
-			return
+			return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_fields", "channel_ids contains unknown channel")
 		}
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to update settings")
-		return
+		return struct{}{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to update settings")
 	}
 
-	w.WriteHeader(http.StatusNoContent)
+	return struct{}{}, nil
 }
 
 func saveSettings(ctx context.Context, st *alertstore.Store, enabled bool, ids []int64) error {

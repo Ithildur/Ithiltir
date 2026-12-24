@@ -4,15 +4,17 @@ import (
 	"context"
 	"net/http"
 
-	"dash/internal/http/httperr"
 	"dash/internal/infra"
 	trafficstore "dash/internal/store/traffic"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
 type ifaceView struct {
 	Name string `json:"name"`
+}
+
+type ifacesRequest struct {
+	ServerID int64 `query:"server_id,required" min:"1"`
 }
 
 func (h *handler) ifacesRoute(r *routes.Blueprint) {
@@ -25,32 +27,25 @@ func (h *handler) ifacesRoute(r *routes.Blueprint) {
 	)
 }
 
-func (h *handler) ifacesHandler(w http.ResponseWriter, r *http.Request) {
-	serverID, err := parseServerID(r.URL.Query())
+func (h *handler) ifacesHandler(ctx context.Context, in ifacesRequest) ([]ifaceView, error) {
+	serverID := in.ServerID
+	allowed, err := h.canReadTraffic(ctx, serverID)
 	if err != nil {
-		httperr.TryWrite(w, httperr.InvalidRequest(err))
-		return
-	}
-	allowed, err := h.canReadTraffic(r.Context(), r, serverID)
-	if err != nil {
-		writeTrafficAccessError(w, err)
-		return
+		return nil, trafficAccessError(err)
 	}
 	if !allowed {
-		httperr.TryWrite(w, httperr.Forbidden(errTrafficGuestForbidden))
-		return
+		return nil, routes.Error(http.StatusForbidden, "forbidden", "forbidden")
 	}
 
-	items, err := infra.WithPGReadTimeout(r.Context(), func(c context.Context) ([]trafficstore.TrafficIface, error) {
+	items, err := infra.WithPGReadTimeout(ctx, func(c context.Context) ([]trafficstore.TrafficIface, error) {
 		return h.traffic.ListTrafficIfaces(c, serverID)
 	})
 	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch traffic interfaces")
-		return
+		return nil, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to fetch traffic interfaces")
 	}
 	out := make([]ifaceView, 0, len(items))
 	for _, item := range items {
 		out = append(out, ifaceView{Name: item.Name})
 	}
-	response.WriteJSON(w, http.StatusOK, out)
+	return out, nil
 }

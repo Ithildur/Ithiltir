@@ -75,6 +75,15 @@ func TestIntegrationNodeHTTPAndRPC(t *testing.T) {
 		}
 		return body
 	}
+	for path, code := range map[string]string{"metrics": "invalid_request", "static": "invalid_request", "virt": "invalid_virt"} {
+		body := post(path, []byte("{"), http.StatusBadRequest)
+		var failure struct {
+			Code string `json:"code"`
+		}
+		if err := json.Unmarshal(body, &failure); err != nil || failure.Code != code {
+			t.Fatalf("malformed %s report: %s, want %s", path, body, code)
+		}
+	}
 	identity, err := client.Identify(ctx, &nodewire.Empty{})
 	if err != nil {
 		t.Fatal(err)
@@ -92,7 +101,9 @@ func TestIntegrationNodeHTTPAndRPC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	post("static", raw, 200)
+	if body := post("static", raw, 200); string(bytes.TrimSpace(body)) != "{}" {
+		t.Fatalf("static response = %s, want {}", body)
+	}
 	if _, err := client.Static(ctx, &nodewire.Report{Json: raw}); err != nil {
 		t.Fatal(err)
 	}

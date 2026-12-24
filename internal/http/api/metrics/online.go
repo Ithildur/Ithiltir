@@ -4,21 +4,18 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"dash/internal/config"
-	"dash/internal/http/httperr"
 	"dash/internal/infra"
 	metricspkg "dash/internal/metrics"
 	"dash/internal/store/metricdata"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
 type onlineInput struct {
-	ServerID int64
-	Range    metricdata.OnlineRange
+	ServerID int64                  `query:"server_id,required" min:"1"`
+	Range    metricdata.OnlineRange `query:"range,required"`
 }
 
 type onlineView struct {
@@ -34,6 +31,13 @@ type onlinePoint struct {
 	Rate   float64 `json:"rate"`
 }
 
+func deprecationHeader(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Deprecation", "@1797292800") // 2026-12-15 UTC (RFC 9745)
+		next.ServeHTTP(w, r)
+	})
+}
+
 func (h *handler) onlineRoute(r *routes.Blueprint) {
 	r.Get(
 		"/online",
@@ -41,42 +45,39 @@ func (h *handler) onlineRoute(r *routes.Blueprint) {
 		h.onlineHandler,
 		routes.Tags("metrics"),
 		routes.Auth(routes.AuthOptional),
-		routes.Use(h.optionalBearer),
+		routes.Use(h.optionalBearer, deprecationHeader),
 	)
 }
 
-func (h *handler) onlineHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Deprecation", "@1797292800") // 2026-12-15 UTC (RFC 9745)
-	in, err := parseOnline(r)
-	if err != nil {
-		httperr.TryWrite(w, httperr.InvalidRequest(err))
-		return
+func (h *handler) onlineHandler(ctx context.Context, in onlineInput) (onlineView, error) {
+	in.Range = metricdata.OnlineRange(strings.TrimSpace(string(in.Range)))
+	if in.Range == "7days" {
+		in.Range = metricdata.OnlineRange7d
+	}
+	if in.Range != metricdata.OnlineRange24h && in.Range != metricdata.OnlineRange7d {
+		return onlineView{}, routes.Error(http.StatusBadRequest, "invalid_request", "invalid request")
 	}
 
-	if !routes.Authenticated(r.Context()) {
-		ok, err := h.isGuestVisible(r.Context(), in.ServerID)
+	if !routes.Authenticated(ctx) {
+		ok, err := h.isGuestVisible(ctx, in.ServerID)
 		if err != nil {
-			infra.WithModule("metrics").Warn(r.Context(), "guest visibility check failed", err)
-			httperr.TryWrite(w, httperr.ServiceUnavailable(err))
-			return
+			infra.WithModule("metrics").Warn(ctx, "guest visibility check failed", err)
+			return onlineView{}, routes.Error(http.StatusServiceUnavailable, "service_unavailable", "service unavailable")
 		}
 		if !ok {
-			httperr.TryWrite(w, httperr.Forbidden(nil))
-			return
+			return onlineView{}, routes.Error(http.StatusForbidden, "forbidden", "forbidden")
 		}
 	}
 
-	dbCtx, cancel := context.WithTimeout(r.Context(), config.PGReadTimeout)
+	dbCtx, cancel := context.WithTimeout(ctx, config.PGReadTimeout)
 	defer cancel()
 	points, step, err := h.metric.FetchOnlinePoints(dbCtx, in.ServerID, in.Range)
 	cancel()
 	if err != nil {
 		if errors.Is(err, metricdata.ErrServerNotFound) {
-			httperr.TryWrite(w, httperr.NotFound(err))
-			return
+			return onlineView{}, routes.Error(http.StatusNotFound, "not_found", "resource not found")
 		}
-		httperr.TryWrite(w, httperr.ServiceUnavailable(err))
-		return
+		return onlineView{}, routes.Error(http.StatusServiceUnavailable, "service_unavailable", "service unavailable")
 	}
 
 	out := onlineView{
@@ -92,31 +93,5 @@ func (h *handler) onlineHandler(w http.ResponseWriter, r *http.Request) {
 			Rate:   p.Rate,
 		})
 	}
-	response.WriteJSON(w, http.StatusOK, out)
-}
-
-func parseOnline(r *http.Request) (onlineInput, error) {
-	q := r.URL.Query()
-	rawID := strings.TrimSpace(q.Get("server_id"))
-	if rawID == "" {
-		return onlineInput{}, errors.New("server_id is required")
-	}
-	id, err := strconv.ParseInt(rawID, 10, 64)
-	if err != nil || id <= 0 {
-		return onlineInput{}, errors.New("invalid server_id")
-	}
-	rawRange := strings.TrimSpace(q.Get("range"))
-	if rawRange == "" {
-		return onlineInput{}, errors.New("range is required")
-	}
-	var rng metricdata.OnlineRange
-	switch rawRange {
-	case string(metricdata.OnlineRange24h):
-		rng = metricdata.OnlineRange24h
-	case string(metricdata.OnlineRange7d), "7days":
-		rng = metricdata.OnlineRange7d
-	default:
-		return onlineInput{}, errors.New("invalid range")
-	}
-	return onlineInput{ServerID: id, Range: rng}, nil
+	return out, nil
 }

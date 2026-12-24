@@ -20,11 +20,16 @@ func Router(themes *theme.Store) *routes.Blueprint {
 }
 
 func assetRoute(r *routes.Blueprint, h *handler, method string) {
-	r.Handle(method, "/{key}", "Read immutable theme image", h.assetHandler)
+	r.Add(routes.Route{
+		Method:  method,
+		Path:    "/{key}",
+		Summary: "Read immutable theme image",
+		Handler: http.HandlerFunc(h.assetHandler),
+	})
 }
 
-func (h *handler) assetHandler(w http.ResponseWriter, r *http.Request, key string) {
-	raw, mediaType, err := h.themes.Asset(key)
+func (h *handler) assetHandler(w http.ResponseWriter, r *http.Request) {
+	raw, mediaType, err := h.themes.Asset(r.PathValue("key"))
 	if errors.Is(err, os.ErrNotExist) {
 		http.NotFound(w, r)
 		return

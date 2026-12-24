@@ -11,13 +11,10 @@ import (
 	"unicode/utf8"
 
 	"dash/internal/config"
-	"dash/internal/http/httperr"
-	"dash/internal/http/request"
 	"dash/internal/infra"
 	"dash/internal/nodetags"
 	nodestore "dash/internal/store/node"
 	trafficstore "dash/internal/store/traffic"
-	"github.com/Ithildur/EiluneKit/http/middleware"
 	"github.com/Ithildur/EiluneKit/http/routes"
 
 	"gorm.io/datatypes"
@@ -25,6 +22,7 @@ import (
 )
 
 type updateInput struct {
+	ID                       int64                             `path:"id" min:"1"`
 	VMMemoryEnabled          *bool                             `json:"vm_memory_enabled"`
 	VMCPUThreshold           *int                              `json:"vm_cpu_threshold"`
 	VMMemoryThreshold        *int                              `json:"vm_memory_threshold"`
@@ -47,62 +45,49 @@ func updateRoute(r *routes.Blueprint, h *handler) {
 		"/",
 		"Update node",
 		h.updateHandler,
-		routes.Use(middleware.RequireJSONBody),
 	)
 	r.Patch(
 		"",
 		"Update node",
 		h.updateHandler,
-		routes.Use(middleware.RequireJSONBody),
 	)
 }
 
-func (h *handler) updateHandler(w http.ResponseWriter, r *http.Request, rawID string) {
-	id, err := request.ParseIDInt64(rawID)
-	if err != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_id", "invalid id")
-		return
-	}
-
-	var in updateInput
-	if ok := request.DecodeJSONOrWriteError(w, r, &in); !ok {
-		return
-	}
+func (h *handler) updateHandler(ctx context.Context, in updateInput) (struct{}, error) {
+	id := in.ID
 	if err := normalizeUpdate(&in); err != nil {
 		switch {
 		case errors.Is(err, errInvalidVMThreshold):
-			httperr.Write(w, http.StatusBadRequest, "invalid_vm_threshold", err.Error())
+			return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_vm_threshold", err.Error())
 		case errors.Is(err, errInvalidNodeName):
-			httperr.Write(w, http.StatusBadRequest, "invalid_name", err.Error())
+			return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_name", err.Error())
 		case errors.Is(err, errInvalidDisplayOrder):
-			httperr.Write(w, http.StatusBadRequest, "invalid_display_order", err.Error())
+			return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_display_order", err.Error())
 		case errors.Is(err, errInvalidTrafficCycleMode):
-			httperr.Write(w, http.StatusBadRequest, "invalid_traffic_cycle_mode", err.Error())
+			return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_traffic_cycle_mode", err.Error())
 		case errors.Is(err, errIncompleteTrafficCycleSettings):
-			httperr.Write(w, http.StatusBadRequest, "invalid_traffic_cycle_settings", err.Error())
+			return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_traffic_cycle_settings", err.Error())
 		case errors.Is(err, errInvalidTrafficBillingStartDay):
-			httperr.Write(w, http.StatusBadRequest, "invalid_traffic_billing_start_day", err.Error())
+			return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_traffic_billing_start_day", err.Error())
 		case errors.Is(err, errInvalidTrafficBillingAnchor):
-			httperr.Write(w, http.StatusBadRequest, "invalid_traffic_billing_anchor_date", err.Error())
+			return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_traffic_billing_anchor_date", err.Error())
 		case errors.Is(err, errInvalidTrafficBillingTimezone):
-			httperr.Write(w, http.StatusBadRequest, "invalid_traffic_billing_timezone", err.Error())
+			return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_traffic_billing_timezone", err.Error())
 		case errors.Is(err, errInvalidTrafficDirectionMode):
-			httperr.Write(w, http.StatusBadRequest, "invalid_traffic_direction_mode", err.Error())
+			return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_traffic_direction_mode", err.Error())
 		case errors.Is(err, nodetags.ErrInvalid):
-			httperr.Write(w, http.StatusBadRequest, "invalid_tags", err.Error())
+			return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_tags", err.Error())
 		default:
-			httperr.Write(w, http.StatusBadRequest, "invalid_request", err.Error())
+			return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_request", err.Error())
 		}
-		return
 	}
 	if in.GroupIDs != nil {
 		normalized, hadDup, err := normalizeGroupIDs(*in.GroupIDs)
 		if err != nil {
-			httperr.Write(w, http.StatusBadRequest, "invalid_group_ids", err.Error())
-			return
+			return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_group_ids", err.Error())
 		}
 		if hadDup {
-			infra.WithModule("admin.nodes").Warn(r.Context(), "duplicate group ids removed", nil,
+			infra.WithModule("admin.nodes").Warn(ctx, "duplicate group ids removed", nil,
 				slog.Int64("node_id", id),
 				slog.Int("before", len(*in.GroupIDs)),
 				slog.Int("after", len(normalized)),
@@ -113,38 +98,35 @@ func (h *handler) updateHandler(w http.ResponseWriter, r *http.Request, rawID st
 
 	upd := updateFromInput(in)
 	if !hasNodeUpdates(upd) {
-		httperr.Write(w, http.StatusBadRequest, "no_fields", "no fields to update")
-		return
+		return struct{}{}, routes.Error(http.StatusBadRequest, "no_fields", "no fields to update")
 	}
 
-	dbCtx, cancel := context.WithTimeout(r.Context(), config.PGWriteTimeout)
+	dbCtx, cancel := context.WithTimeout(ctx, config.PGWriteTimeout)
 	defer cancel()
-	err = h.store.UpdateNode(dbCtx, id, upd)
+	err := h.store.UpdateNode(dbCtx, id, upd)
 	cancel()
 	if err != nil {
 		if errors.Is(err, nodestore.ErrFrontCacheUpdate) {
-			infra.WithModule("admin.nodes").Warn(r.Context(), "front cache sync failed after node update", err,
+			infra.WithModule("admin.nodes").Warn(ctx, "front cache sync failed after node update", err,
 				slog.Int64("node_id", id),
 			)
-			httperr.Write(w, http.StatusServiceUnavailable, "redis_cache_error", "sync failed")
-			return
-		} else if errors.Is(err, gorm.ErrRecordNotFound) {
-			httperr.Write(w, http.StatusNotFound, "not_found", "node not found")
-			return
-		} else if errors.Is(err, nodestore.ErrInvalidSecret) {
-			httperr.Write(w, http.StatusBadRequest, "invalid_secret", "invalid secret")
-			return
-		} else if errors.Is(err, nodestore.ErrDuplicateSecret) {
-			httperr.Write(w, http.StatusConflict, "duplicate_secret", "secret already exists")
-			return
-		} else if errors.Is(err, nodestore.ErrInvalidGroupIDs) {
-			httperr.Write(w, http.StatusBadRequest, "invalid_group_ids", "invalid group ids")
-			return
+			return struct{}{}, routes.Error(http.StatusServiceUnavailable, "redis_cache_error", "sync failed")
 		}
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to update node")
-		return
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return struct{}{}, routes.Error(http.StatusNotFound, "not_found", "node not found")
+		}
+		if errors.Is(err, nodestore.ErrInvalidSecret) {
+			return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_secret", "invalid secret")
+		}
+		if errors.Is(err, nodestore.ErrDuplicateSecret) {
+			return struct{}{}, routes.Error(http.StatusConflict, "duplicate_secret", "secret already exists")
+		}
+		if errors.Is(err, nodestore.ErrInvalidGroupIDs) {
+			return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_group_ids", "invalid group ids")
+		}
+		return struct{}{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to update node")
 	}
-	w.WriteHeader(http.StatusNoContent)
+	return struct{}{}, nil
 }
 
 var (

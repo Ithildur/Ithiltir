@@ -10,16 +10,16 @@ import (
 )
 
 func previewRoute(r *routes.Blueprint, h *handler, method string) {
-	r.Handle(
-		method,
-		"/preview/{id}.png",
-		"Read theme preview image",
-		h.previewHandler,
-	)
+	r.Add(routes.Route{
+		Method:  method,
+		Path:    "/preview/{id}.png",
+		Summary: "Read theme preview image",
+		Handler: http.HandlerFunc(h.previewHandler),
+	})
 }
 
-func (h *handler) previewHandler(w http.ResponseWriter, r *http.Request, rawID string) {
-	id, err := themefs.NormalizeID(rawID)
+func (h *handler) previewHandler(w http.ResponseWriter, r *http.Request) {
+	id, err := themefs.NormalizeID(r.PathValue("id"))
 	if err != nil {
 		http.NotFound(w, r)
 		return

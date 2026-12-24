@@ -5,10 +5,8 @@ import (
 	"net/http"
 	"time"
 
-	"dash/internal/http/httperr"
 	"dash/internal/infra"
 	trafficstore "dash/internal/store/traffic"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -27,16 +25,15 @@ func (h *handler) monthlyRoute(r *routes.Blueprint) {
 	)
 }
 
-func (h *handler) monthlyHandler(w http.ResponseWriter, r *http.Request) {
-	in, ok := h.readQuery(w, r, true)
-	if !ok {
-		return
+func (h *handler) monthlyHandler(ctx context.Context, req trafficRequest) (monthlyView, error) {
+	in, err := h.readQuery(ctx, req, true)
+	if err != nil {
+		return monthlyView{}, err
 	}
 
 	cycleLoc, err := trafficstore.SettingsLocation(in.Settings, h.location)
 	if err != nil {
-		httperr.TryWrite(w, httperr.ServiceUnavailable(err))
-		return
+		return monthlyView{}, routes.Error(http.StatusServiceUnavailable, "service_unavailable", "service unavailable")
 	}
 	q := trafficstore.TrafficMonthlyQuery{
 		ServerID:          in.ServerID,
@@ -51,17 +48,15 @@ func (h *handler) monthlyHandler(w http.ResponseWriter, r *http.Request) {
 		Months:            in.Months,
 		Period:            in.Period,
 	}
-	q.P95Enabled, err = h.loadP95Enabled(r.Context(), in)
+	q.P95Enabled, err = h.loadP95Enabled(ctx, in)
 	if err != nil {
-		httperr.TryWrite(w, httperr.ServiceUnavailable(err))
-		return
+		return monthlyView{}, routes.Error(http.StatusServiceUnavailable, "service_unavailable", "service unavailable")
 	}
-	items, err := infra.WithPGReadTimeout(r.Context(), func(c context.Context) ([]trafficstore.TrafficSummary, error) {
+	items, err := infra.WithPGReadTimeout(ctx, func(c context.Context) ([]trafficstore.TrafficSummary, error) {
 		return h.traffic.TrafficMonthly(c, q)
 	})
 	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch monthly traffic")
-		return
+		return monthlyView{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to fetch monthly traffic")
 	}
 
 	out := monthlyView{
@@ -71,5 +66,5 @@ func (h *handler) monthlyHandler(w http.ResponseWriter, r *http.Request) {
 	for _, item := range items {
 		out.Items = append(out.Items, summaryViewFrom(item, q.DirectionMode))
 	}
-	response.WriteJSON(w, http.StatusOK, out)
+	return out, nil
 }

@@ -5,9 +5,7 @@ import (
 	"net/http"
 
 	"dash/internal/config"
-	"dash/internal/http/httperr"
 	nodestore "dash/internal/store/node"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -22,19 +20,18 @@ func (h *handler) groupsRoute(r *routes.Blueprint) {
 	)
 }
 
-func (h *handler) groupsHandler(w http.ResponseWriter, r *http.Request) {
-	authorized := routes.Authenticated(r.Context())
-	groups, err := h.loadGroups(r.Context(), !authorized)
+func (h *handler) groupsHandler(ctx context.Context, _ struct{}) ([]nodestore.GroupNodes, error) {
+	authorized := routes.Authenticated(ctx)
+	groups, err := h.loadGroups(ctx, !authorized)
 	if err != nil {
-		httperr.TryWrite(w, httperr.ServiceUnavailable(err))
-		return
+		return nil, routes.Error(http.StatusServiceUnavailable, "service_unavailable", "service unavailable")
 	}
 
 	if groups == nil {
 		groups = make([]nodestore.GroupNodes, 0)
 	}
 
-	response.WriteJSON(w, http.StatusOK, groups)
+	return groups, nil
 }
 
 func (h *handler) loadGroups(ctx context.Context, guestVisibleOnly bool) ([]nodestore.GroupNodes, error) {

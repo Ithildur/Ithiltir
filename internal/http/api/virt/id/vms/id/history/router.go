@@ -6,13 +6,9 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"net/http"
-	"strconv"
 
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 
-	"dash/internal/http/httperr"
-	"dash/internal/http/request"
 	"dash/internal/nodesession"
 	nodestore "dash/internal/store/node"
 	"dash/internal/virt"
@@ -30,32 +26,38 @@ func Router(node *nodestore.Store, sessions *nodesession.Hub) *routes.Blueprint 
 	return r
 }
 
-func historyRoute(r *routes.Blueprint, h *handler) {
-	r.Get("", "Get VM history from PVE", h.historyHandler)
+type historyRequest struct {
+	ID            int64  `path:"id" min:"1"`
+	VMID          int64  `path:"vmid" min:"1" max:"4294967295"`
+	Timeframe     string `query:"timeframe"`
+	Consolidation string `query:"consolidation"`
 }
 
-func (h *handler) historyHandler(w http.ResponseWriter, r *http.Request, rawID, rawVMID string) {
-	id, err := request.ParseIDInt64(rawID)
-	if err != nil {
-		httperr.Write(w, 400, "invalid_id", "invalid node id")
-		return
+func historyRoute(r *routes.Blueprint, h *handler) {
+	r.Get("", "Get VM history from PVE", h.historyHandler, routes.MapBindingError(historyBindingError))
+}
+
+func historyBindingError(_ *http.Request, f routes.BindingError) error {
+	if f.Source == routes.SourcePath && f.Name == "id" {
+		return routes.Error(http.StatusBadRequest, "invalid_id", "invalid node id")
 	}
-	vmID, err := strconv.Atoi(rawVMID)
-	q := virt.HistoryQuery{VMID: vmID, Timeframe: cmp.Or(r.URL.Query().Get("timeframe"), "hour"), Consolidation: cmp.Or(r.URL.Query().Get("consolidation"), "AVERAGE")}
-	if err != nil || q.Validate() != nil {
-		httperr.Write(w, 400, "invalid_query", "invalid VM history query")
-		return
+	return routes.Error(http.StatusBadRequest, "invalid_query", "invalid VM history query")
+}
+
+func (h *handler) historyHandler(ctx context.Context, in historyRequest) (virt.History, error) {
+	id := in.ID
+	q := virt.HistoryQuery{VMID: int(in.VMID), Timeframe: cmp.Or(in.Timeframe, "hour"), Consolidation: cmp.Or(in.Consolidation, "AVERAGE")}
+	if q.Validate() != nil {
+		return virt.History{}, routes.Error(400, "invalid_query", "invalid VM history query")
 	}
-	exists, err := h.node.NodeExists(r.Context(), id)
+	exists, err := h.node.NodeExists(ctx, id)
 	if err != nil {
-		httperr.Write(w, 503, "virt_unavailable", "VM query unavailable")
-		return
+		return virt.History{}, routes.Error(503, "virt_unavailable", "VM query unavailable")
 	}
 	if !exists {
-		httperr.Write(w, 404, "not_found", "node not found")
-		return
+		return virt.History{}, routes.Error(404, "not_found", "node not found")
 	}
-	raw, err := h.sessions.History(r.Context(), id, q)
+	raw, err := h.sessions.History(ctx, id, q)
 	if err != nil {
 		code, httpStatus := "source_unavailable", http.StatusBadGateway
 		switch {
@@ -70,15 +72,13 @@ func (h *handler) historyHandler(w http.ResponseWriter, r *http.Request, rawID, 
 		case errors.Is(err, context.DeadlineExceeded):
 			code, httpStatus = "deadline_exceeded", 504
 		case errors.Is(err, context.Canceled):
-			return
+			return virt.History{}, err
 		}
-		httperr.Write(w, httpStatus, code, code)
-		return
+		return virt.History{}, routes.Error(httpStatus, code, code)
 	}
 	var history virt.History
 	if err := json.Unmarshal(raw, &history); err != nil || history.Source != "pve_rrd" || history.VMID != q.VMID || history.Timeframe != q.Timeframe || history.Consolidation != q.Consolidation || history.CollectedAt.IsZero() || history.Points == nil {
-		httperr.Write(w, 502, "invalid_result", "invalid VM history result")
-		return
+		return virt.History{}, routes.Error(502, "invalid_result", "invalid VM history result")
 	}
-	response.WriteJSON(w, http.StatusOK, history)
+	return history, nil
 }

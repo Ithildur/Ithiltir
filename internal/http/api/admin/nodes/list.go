@@ -6,10 +6,8 @@ import (
 	"strings"
 
 	"dash/internal/config"
-	"dash/internal/http/httperr"
 	nodestore "dash/internal/store/node"
 	appversion "dash/internal/version"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -57,15 +55,12 @@ func listRoute(r *routes.Blueprint, h *handler) {
 	)
 }
 
-func (h *handler) listHandler(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-
+func (h *handler) listHandler(ctx context.Context, _ struct{}) ([]nodeView, error) {
 	nodes, err := loadNodes(ctx, h.store)
 	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch nodes")
-		return
+		return nil, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to fetch nodes")
 	}
-	response.WriteJSON(w, http.StatusOK, nodeViews(nodes))
+	return nodeViews(nodes), nil
 }
 
 func loadNodes(ctx context.Context, st *nodestore.Store) ([]nodestore.NodeItem, error) {

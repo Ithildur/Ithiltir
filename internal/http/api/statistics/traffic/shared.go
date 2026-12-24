@@ -4,22 +4,18 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/url"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"dash/internal/config"
-	"dash/internal/http/httperr"
 	"dash/internal/infra"
 	"dash/internal/store/frontcache"
 	trafficstore "dash/internal/store/traffic"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
-var errTrafficGuestForbidden = errors.New("traffic guest access denied")
 var errTrafficServerNotFound = errors.New("traffic server not found")
 
 type trafficSettingsView struct {
@@ -50,39 +46,40 @@ type trafficQueryInput struct {
 	Settings trafficstore.Settings
 }
 
-func (h *handler) readQuery(w http.ResponseWriter, r *http.Request, withPeriod bool) (trafficQueryInput, bool) {
-	ctx := r.Context()
+type trafficRequest struct {
+	ServerID int64  `query:"server_id,required" min:"1"`
+	Iface    string `query:"iface,required"`
+	Months   int    `query:"months" min:"1" max:"24" default:"6"`
+	Period   string `query:"period"`
+}
+
+func (h *handler) readQuery(ctx context.Context, req trafficRequest, withPeriod bool) (trafficQueryInput, error) {
 	defaults, err := loadSettings(ctx, h.traffic, h.location)
 	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch traffic settings")
-		return trafficQueryInput{}, false
+		return trafficQueryInput{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to fetch traffic settings")
 	}
-	in, err := parseTrafficQuery(r.URL.Query(), withPeriod)
+	in, err := parseTrafficQuery(req, withPeriod)
 	if err != nil {
-		httperr.TryWrite(w, httperr.InvalidRequest(err))
-		return trafficQueryInput{}, false
+		return trafficQueryInput{}, routes.Error(http.StatusBadRequest, "invalid_request", "invalid request")
 	}
-	allowed, err := h.canReadTraffic(ctx, r, in.ServerID)
+	allowed, err := h.canReadTraffic(ctx, in.ServerID)
 	if err != nil {
-		writeTrafficAccessError(w, err)
-		return trafficQueryInput{}, false
+		return trafficQueryInput{}, trafficAccessError(err)
 	}
 	if !allowed {
-		httperr.TryWrite(w, httperr.Forbidden(errTrafficGuestForbidden))
-		return trafficQueryInput{}, false
+		return trafficQueryInput{}, routes.Error(http.StatusForbidden, "forbidden", "forbidden")
 	}
 	in.Settings, err = infra.WithPGReadTimeout(ctx, func(c context.Context) (trafficstore.Settings, error) {
 		return h.traffic.EffectiveServerSettings(c, in.ServerID, defaults)
 	})
 	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch traffic settings")
-		return trafficQueryInput{}, false
+		return trafficQueryInput{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to fetch traffic settings")
 	}
-	return in, true
+	return in, nil
 }
 
-func (h *handler) canReadTraffic(ctx context.Context, r *http.Request, serverID int64) (bool, error) {
-	if routes.Authenticated(r.Context()) {
+func (h *handler) canReadTraffic(ctx context.Context, serverID int64) (bool, error) {
+	if routes.Authenticated(ctx) {
 		exists, err := infra.WithPGReadTimeout(ctx, func(c context.Context) (bool, error) {
 			return h.node.NodeExists(c, serverID)
 		})
@@ -104,12 +101,11 @@ func (h *handler) canReadTraffic(ctx context.Context, r *http.Request, serverID 
 	return h.isGuestVisible(ctx, serverID)
 }
 
-func writeTrafficAccessError(w http.ResponseWriter, err error) {
+func trafficAccessError(err error) error {
 	if errors.Is(err, errTrafficServerNotFound) {
-		httperr.TryWrite(w, httperr.NotFound(err))
-		return
+		return routes.Error(http.StatusNotFound, "not_found", "resource not found")
 	}
-	httperr.TryWrite(w, httperr.ServiceUnavailable(err))
+	return routes.Error(http.StatusServiceUnavailable, "service_unavailable", "service unavailable")
 }
 
 func (h *handler) isGuestVisible(ctx context.Context, serverID int64) (bool, error) {
@@ -182,53 +178,24 @@ func (in trafficSettingsInput) patch() trafficstore.SettingsPatch {
 	}
 }
 
-func parseTrafficQuery(q url.Values, withPeriod bool) (trafficQueryInput, error) {
-	serverID, err := parseServerID(q)
-	if err != nil {
-		return trafficQueryInput{}, err
-	}
-
-	months := 6
-	if raw := strings.TrimSpace(q.Get("months")); raw != "" {
-		n, err := strconv.Atoi(raw)
-		if err != nil || n <= 0 {
-			return trafficQueryInput{}, errors.New("invalid months")
-		}
-		if n > 24 {
-			return trafficQueryInput{}, errors.New("months must be between 1 and 24")
-		}
-		months = n
-	}
-
-	iface, err := parseIface(q.Get("iface"))
+func parseTrafficQuery(q trafficRequest, withPeriod bool) (trafficQueryInput, error) {
+	iface, err := parseIface(q.Iface)
 	if err != nil {
 		return trafficQueryInput{}, err
 	}
 	period := trafficstore.TrafficPeriodCurrent
 	if withPeriod {
-		period, err = parseTrafficPeriod(q.Get("period"))
+		period, err = parseTrafficPeriod(q.Period)
 		if err != nil {
 			return trafficQueryInput{}, err
 		}
 	}
 	return trafficQueryInput{
-		ServerID: serverID,
+		ServerID: q.ServerID,
 		Iface:    iface,
-		Months:   months,
+		Months:   q.Months,
 		Period:   period,
 	}, nil
-}
-
-func parseServerID(q url.Values) (int64, error) {
-	raw := strings.TrimSpace(q.Get("server_id"))
-	if raw == "" {
-		return 0, errors.New("server_id is required")
-	}
-	id, err := strconv.ParseInt(raw, 10, 64)
-	if err == nil && id > 0 {
-		return id, nil
-	}
-	return 0, errors.New("invalid server_id")
 }
 
 func parseIface(raw string) (string, error) {

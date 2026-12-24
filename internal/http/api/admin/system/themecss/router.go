@@ -1,14 +1,11 @@
 package themecss
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
-	"dash/internal/http/httperr"
-	"dash/internal/http/request"
 	"dash/internal/theme"
-	"github.com/Ithildur/EiluneKit/http/middleware"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -26,13 +23,12 @@ func readRoute(r *routes.Blueprint, h *handler) {
 	r.Get("", "Read administrator CSS overrides", h.readHandler)
 }
 
-func (h *handler) readHandler(w http.ResponseWriter, r *http.Request) {
+func (h *handler) readHandler(context.Context, struct{}) (theme.Overrides, error) {
 	overrides, err := h.themes.Overrides()
 	if err != nil {
-		httperr.Write(w, http.StatusInternalServerError, "theme_storage_unavailable", "failed to read administrator CSS")
-		return
+		return theme.Overrides{}, routes.Error(http.StatusInternalServerError, "theme_storage_unavailable", "failed to read administrator CSS")
 	}
-	response.WriteJSON(w, http.StatusOK, overrides)
+	return overrides, nil
 }
 
 type saveRequest struct {
@@ -41,21 +37,15 @@ type saveRequest struct {
 }
 
 func saveRoute(r *routes.Blueprint, h *handler) {
-	r.Put("", "Save administrator CSS overrides", h.saveHandler, routes.Use(middleware.RequireJSONBody))
+	r.Put("", "Save administrator CSS overrides", h.saveHandler)
 }
 
-func (h *handler) saveHandler(w http.ResponseWriter, r *http.Request) {
-	var in saveRequest
-	if !request.DecodeJSONOrWriteError(w, r, &in) {
-		return
-	}
+func (h *handler) saveHandler(_ context.Context, in saveRequest) (struct{}, error) {
 	if in.Enabled == nil || in.CSS == nil || len(*in.CSS) > 128<<10 || (*in.Enabled && strings.TrimSpace(*in.CSS) == "") {
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", "enabled and css are required, CSS must be at most 128 KiB and non-empty when enabled")
-		return
+		return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_fields", "enabled and css are required, CSS must be at most 128 KiB and non-empty when enabled")
 	}
 	if err := h.themes.SaveOverrides(theme.Overrides{Enabled: *in.Enabled, CSS: *in.CSS}); err != nil {
-		httperr.Write(w, http.StatusInternalServerError, "theme_storage_unavailable", "failed to save administrator CSS")
-		return
+		return struct{}{}, routes.Error(http.StatusInternalServerError, "theme_storage_unavailable", "failed to save administrator CSS")
 	}
-	w.WriteHeader(http.StatusNoContent)
+	return struct{}{}, nil
 }

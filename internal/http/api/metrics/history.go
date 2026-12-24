@@ -4,19 +4,15 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
 	"dash/internal/config"
-	"dash/internal/http/httperr"
 	"dash/internal/infra"
 	metricspkg "dash/internal/metrics"
 	"dash/internal/store/frontcache"
 	"dash/internal/store/metricdata"
 	nodestore "dash/internal/store/node"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -29,15 +25,6 @@ type handler struct {
 
 func newHandler(metric *metricdata.Store, front *frontcache.Store, node *nodestore.Store, optionalBearer routes.Middleware) *handler {
 	return &handler{metric: metric, front: front, node: node, optionalBearer: optionalBearer}
-}
-
-type historyInput struct {
-	ServerID    int64
-	Metric      string
-	Range       string
-	Aggregation metricdata.HistoryAggregation
-	Device      string
-	Spec        rangeSpec
 }
 
 type rangeSpec struct {
@@ -60,6 +47,14 @@ type historyPoint struct {
 	Value *float64 `json:"value"`
 }
 
+type historyRequest struct {
+	ServerID    int64                         `query:"server_id,required" min:"1"`
+	Metric      string                        `query:"metric,required"`
+	Range       string                        `query:"range,required"`
+	Aggregation metricdata.HistoryAggregation `query:"agg"`
+	Device      string                        `query:"device"`
+}
+
 func (h *handler) historyRoute(r *routes.Blueprint) {
 	r.Get(
 		"/history",
@@ -71,43 +66,38 @@ func (h *handler) historyRoute(r *routes.Blueprint) {
 	)
 }
 
-func (h *handler) historyHandler(w http.ResponseWriter, r *http.Request) {
-	in, err := parseHistory(r)
-	if err != nil {
-		httperr.TryWrite(w, httperr.InvalidRequest(err))
-		return
+func (h *handler) historyHandler(ctx context.Context, in historyRequest) (historyView, error) {
+	spec, ok := in.normalize()
+	if !ok {
+		return historyView{}, routes.Error(http.StatusBadRequest, "invalid_request", "invalid request")
 	}
-	allowed, err := h.canReadHistory(r.Context(), r, in.ServerID)
+	allowed, err := h.canReadHistory(ctx, in.ServerID)
 	if err != nil {
 		if errors.Is(err, metricdata.ErrServerNotFound) {
-			httperr.TryWrite(w, httperr.NotFound(err))
-			return
+			return historyView{}, routes.Error(http.StatusNotFound, "not_found", "resource not found")
 		}
-		httperr.TryWrite(w, httperr.ServiceUnavailable(err))
-		return
+		return historyView{}, routes.Error(http.StatusServiceUnavailable, "service_unavailable", "service unavailable")
 	}
 	if !allowed {
-		httperr.TryWrite(w, httperr.Forbidden(errHistoryGuestForbidden))
-		return
+		return historyView{}, routes.Error(http.StatusForbidden, "forbidden", "forbidden")
 	}
 
 	now := time.Now().UTC()
-	since := now.Add(-in.Spec.Duration)
-	points, err := infra.WithPGReadTimeout(r.Context(), func(ctx context.Context) ([]metricdata.HistoryPoint, error) {
-		return h.metric.FetchHistory(ctx, metricdata.HistoryQuery{
+	since := now.Add(-spec.Duration)
+	points, err := infra.WithPGReadTimeout(ctx, func(dbCtx context.Context) ([]metricdata.HistoryPoint, error) {
+		return h.metric.FetchHistory(dbCtx, metricdata.HistoryQuery{
 			ServerID:    in.ServerID,
 			Metric:      in.Metric,
 			Aggregation: in.Aggregation,
 			Device:      in.Device,
-			Step:        in.Spec.Step,
+			Step:        spec.Step,
 			Since:       since,
 			Until:       now,
-			Resolution:  in.Spec.Resolution,
+			Resolution:  spec.Resolution,
 		})
 	})
 	if err != nil {
-		httperr.TryWrite(w, httperr.ServiceUnavailable(err))
-		return
+		return historyView{}, routes.Error(http.StatusServiceUnavailable, "service_unavailable", "service unavailable")
 	}
 
 	out := historyView{
@@ -115,7 +105,7 @@ func (h *handler) historyHandler(w http.ResponseWriter, r *http.Request) {
 		Metric:      in.Metric,
 		Range:       in.Range,
 		Aggregation: string(in.Aggregation),
-		StepSec:     int(in.Spec.Step.Seconds()),
+		StepSec:     int(spec.Step.Seconds()),
 		Points:      make([]historyPoint, 0, len(points)),
 	}
 	for _, p := range points {
@@ -124,13 +114,11 @@ func (h *handler) historyHandler(w http.ResponseWriter, r *http.Request) {
 			Value: p.Value,
 		})
 	}
-	response.WriteJSON(w, http.StatusOK, out)
+	return out, nil
 }
 
-var errHistoryGuestForbidden = errors.New("history guest access denied")
-
-func (h *handler) canReadHistory(ctx context.Context, r *http.Request, serverID int64) (bool, error) {
-	if routes.Authenticated(r.Context()) {
+func (h *handler) canReadHistory(ctx context.Context, serverID int64) (bool, error) {
+	if routes.Authenticated(ctx) {
 		exists, err := infra.WithPGReadTimeout(ctx, func(c context.Context) (bool, error) {
 			return h.node.NodeExists(c, serverID)
 		})
@@ -159,63 +147,24 @@ func (h *handler) isGuestVisible(ctx context.Context, serverID int64) (bool, err
 	})
 }
 
-func parseHistory(r *http.Request) (historyInput, error) {
-	q := r.URL.Query()
-	metric := strings.TrimSpace(q.Get("metric"))
-	if metric == "" {
-		return historyInput{}, errors.New("metric is required")
-	}
-	if !metricdata.HasHistory(metric) {
-		return historyInput{}, errors.New("invalid metric")
-	}
-	device := strings.TrimSpace(q.Get("device"))
-	if metricdata.HistoryNeedsDevice(metric) && device == "" {
-		return historyInput{}, errors.New("device is required")
-	}
-	rangeKey := strings.TrimSpace(q.Get("range"))
-	if rangeKey == "" {
-		return historyInput{}, errors.New("range is required")
-	}
-	spec, ok := rangeSpecs[rangeKey]
-	if !ok {
-		return historyInput{}, errors.New("invalid range")
+func (in *historyRequest) normalize() (rangeSpec, bool) {
+	in.Metric = strings.TrimSpace(in.Metric)
+	in.Device = strings.TrimSpace(in.Device)
+	in.Range = strings.TrimSpace(in.Range)
+	if !metricdata.HasHistory(in.Metric) || (metricdata.HistoryNeedsDevice(in.Metric) && in.Device == "") {
+		return rangeSpec{}, false
 	}
 
-	aggregation := metricdata.HistoryAggregation(strings.TrimSpace(q.Get("agg")))
-	if aggregation == "" {
-		aggregation = metricdata.HistoryAggregationAvg
-	}
-	switch aggregation {
+	in.Aggregation = metricdata.HistoryAggregation(strings.TrimSpace(string(in.Aggregation)))
+	switch in.Aggregation {
+	case "":
+		in.Aggregation = metricdata.HistoryAggregationAvg
 	case metricdata.HistoryAggregationAvg, metricdata.HistoryAggregationMax, metricdata.HistoryAggregationMin, metricdata.HistoryAggregationLast:
 	default:
-		return historyInput{}, errors.New("invalid agg")
+		return rangeSpec{}, false
 	}
-
-	serverID, err := parseServerID(q)
-	if err != nil {
-		return historyInput{}, err
-	}
-
-	return historyInput{
-		ServerID:    serverID,
-		Metric:      metric,
-		Range:       rangeKey,
-		Aggregation: aggregation,
-		Device:      device,
-		Spec:        spec,
-	}, nil
-}
-
-func parseServerID(q url.Values) (int64, error) {
-	raw := strings.TrimSpace(q.Get("server_id"))
-	if raw == "" {
-		return 0, errors.New("server_id is required")
-	}
-	id, err := strconv.ParseInt(raw, 10, 64)
-	if err == nil && id > 0 {
-		return id, nil
-	}
-	return 0, errors.New("invalid server_id")
+	spec, ok := rangeSpecs[in.Range]
+	return spec, ok
 }
 
 var rangeSpecs = map[string]rangeSpec{

@@ -1,7 +1,6 @@
 package metrics
 
 import (
-	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -18,11 +17,10 @@ func TestIntegrationHistoryGuestAccess(t *testing.T) {
 	st := store.New(db, nil, time.Local, pgtest.ConfigCipher(t))
 	ctx := t.Context()
 	h := newHandler(st.Metric, st.Front, st.Node, nil)
-	r := httptest.NewRequest("GET", "/api/metrics/history?server_id=1", nil)
 	hidden := createHistoryServer(t, db, "hidden", false)
 	visible := createHistoryServer(t, db, "visible", true)
 
-	allowed, err := h.canReadHistory(ctx, r, visible.ID)
+	allowed, err := h.canReadHistory(ctx, visible.ID)
 	if err != nil {
 		t.Fatalf("canReadHistory() error = %v", err)
 	}
@@ -33,7 +31,7 @@ func TestIntegrationHistoryGuestAccess(t *testing.T) {
 	if err := st.Metric.SetHistoryGuestAccessMode(ctx, metricdata.HistoryGuestAccessByNode); err != nil {
 		t.Fatalf("SetHistoryGuestAccessMode() error = %v", err)
 	}
-	allowed, err = h.canReadHistory(ctx, r, hidden.ID)
+	allowed, err = h.canReadHistory(ctx, hidden.ID)
 	if err != nil {
 		t.Fatalf("canReadHistory(hidden) error = %v", err)
 	}
@@ -41,7 +39,7 @@ func TestIntegrationHistoryGuestAccess(t *testing.T) {
 		t.Fatal("canReadHistory(hidden) = true, want false")
 	}
 
-	allowed, err = h.canReadHistory(ctx, r, visible.ID)
+	allowed, err = h.canReadHistory(ctx, visible.ID)
 	if err != nil {
 		t.Fatalf("canReadHistory(visible) error = %v", err)
 	}

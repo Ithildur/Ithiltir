@@ -43,21 +43,23 @@ Bearer 可选端点会把缺失、格式错误、过期、已撤销或其他非�
 
 | 前缀                                          | 鉴权                                                                                   | 资源                                                                                                                                                                                    |
 | --------------------------------------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/api/auth`                                   | 登录用管理员密码；刷新和登出用 refresh cookie + `X-CSRF-Token`；`/sessions*` 用 Bearer | `POST /login`、`POST /refresh`、`POST /logout`、会话列表和撤销                                                                                                                          |
+| `/api/auth`                                   | 登录用管理员密码；刷新和登出用 refresh cookie + `X-CSRF-Token`；`/sessions*` 用 Bearer | `POST /login`、`POST /refresh`、`POST /logout`、`GET /sessions`、`DELETE /sessions/current`、`DELETE /sessions`、`DELETE /sessions/{sid}`                                           |
 | `/api/version`                                | 无                                                                                     | `GET /`                                                                                                                                                                                 |
 | `/api/front`                                  | Bearer 可选                                                                            | `GET /brand`、`GET /metrics`、`GET /metrics/{id}`、`GET /groups`                                                                                                                         |
 | `/api/metrics`                                | Bearer 可选；历史指标默认只对已授权用户开放                                            | `GET /history`、`GET /uptime`、`GET /uptime/day`、`GET /online`（已废弃）                                                                                                               |
 | `/api/statistics`                             | Bearer 可选                                                                            | `GET /access`                                                                                                                                                                           |
 | `/api/statistics/traffic`                     | Bearer 可选；`PATCH /settings` 需要 Bearer                                             | `GET /settings`、`PATCH /settings`、`GET /ifaces`、`GET /summary`、`GET /daily`、`GET /monthly`                                                                                         |
-| `/api/node`                                   | `X-Node-Secret`                                                                        | `POST /identity`、`POST /metrics`、`POST /static`                                                                                                                                       |
+| `/api/node`                                   | `X-Node-Secret`                                                                        | `POST /identity`、`POST /metrics`、`POST /static`、`POST /virt`                                                                                                                            |
+| `/api/virt`                                   | 快照读取允许符合条件的游客，历史查询需要管理员 Bearer                                                         | `GET /{id}`、`GET /{id}/vms/{vmid}/history`                                                                                                                                              |
 | `/api/admin/groups`                           | Bearer                                                                                 | `GET /`、`GET /map`、`POST /`、`PATCH /{id}`、`DELETE /{id}`                                                                                                                            |
-| `/api/admin/nodes`                            | Bearer                                                                                 | `GET /`、`GET /deploy`、`POST /`、`PUT /display-order`、`PATCH /traffic-p95`、`PATCH /{id}`、`POST /{id}/upgrade`、`GET /traffic/rebuild`、`POST /{id}/traffic/rebuild`、`DELETE /{id}` |
+| `/api/admin/nodes`                            | Bearer                                                                                 | `GET /`、`GET /deploy`、`POST /`、`PUT /display-order`、`PATCH /traffic-p95`、`PATCH /{id}`、`POST /{id}/upgrade`、`GET /{id}/virt/capabilities`、`GET /traffic/rebuild`、`POST /{id}/traffic/rebuild`、`DELETE /{id}` |
 | `/api/admin/alerts/events`                    | Bearer                                                                                 | `GET /`、`GET /summary`、`GET /servers`                                                                                                                                                 |
 | `/api/admin/alerts/rules`                     | Bearer                                                                                 | `GET /`、`POST /`、`PATCH /{id}`、`DELETE /{id}`                                                                                                                                        |
 | `/api/admin/alerts/mounts`                    | Bearer                                                                                 | `GET /`、`PUT /`                                                                                                                                                                        |
 | `/api/admin/alerts/settings`                  | Bearer                                                                                 | `GET /`、`PUT /`                                                                                                                                                                        |
 | `/api/admin/alerts/channels`                  | Bearer                                                                                 | `GET /`、`POST /`、`GET /{id}`、`PUT /{id}`、`PUT /{id}/enabled`、`POST /{id}/test`、`DELETE /{id}`                                                                                     |
 | `/api/admin/alerts/channels/telegram/mtproto` | Bearer                                                                                 | `POST /code`、`POST /verify`、`POST /password`、`POST /ping`                                                                                                                            |
+| `/api/admin/system`                           | Bearer                                                                                 | `GET /theme-css`、`PUT /theme-css`                                                                                                                                                       |
 | `/api/admin/system/dash-update`               | Bearer                                                                                 | `GET /status`、`GET /check`、`POST /run`、`GET /release-notes`                                                                                                                          |
 | `/api/admin/system/settings`                  | Bearer                                                                                 | `GET /`、`PUT /`、`PATCH /`                                                                                                                                                             |
 | `/api/admin/system/themes`                    | Bearer                                                                                 | `GET /`、`POST /upload`、`POST /{id}/apply`、`DELETE /{id}`                                                                                                                             |
@@ -79,17 +81,21 @@ Bearer 可选端点会把缺失、格式错误、过期、已撤销或其他非�
 ### 认证会话
 
 - `POST /api/auth/login` 请求体必须包含 `password` 和 `persistence`；`persistence` 只允许 `session` 或 `persistent`。兼容字段 `username` 可以省略，Dash 的固定密码鉴权不会使用它。
-- 登录成功返回 `{ "access_token": "...", "expires_at": "<RFC3339>", "csrf_token": "..." }`，并写入 refresh/CSRF cookie。格式错误的登录 JSON 返回 `400 invalid_json`，非法 `persistence` 返回 `400 invalid_persistence`，凭据错误返回 `401 unauthorized`，登录限流返回 `429 rate_limited`。
+- 登录成功返回 `{ "access_token": "...", "expires_at": "<RFC3339>", "csrf_token": "..." }`，并写入 refresh/CSRF cookie。
+- 登录请求体为空、顶层值为 `null`、JSON 格式错误或字段类型不匹配时返回 `400 invalid_json`。对象中缺少 `persistence`、该字段为 `null` 或字符串取值不受支持时返回 `400 invalid_persistence`。凭据错误返回 `401 unauthorized`，超过登录频率限制时返回 `429 rate_limited`。
 - Redis 和内存模式下，管理员均最多保留 255 个未过期会话。达到上限后，新登录返回 `401 unauthorized` / `invalid credentials`。已有会话仍可使用，包括数量已经超过上限的情况；刷新不额外占用会话名额。会话过期或撤销后释放名额。
 - `POST /api/auth/refresh` 使用 refresh cookie 和 `X-CSRF-Token`，轮换会话并返回与登录相同的响应字段。`POST /api/auth/logout` 使用相同鉴权，成功返回 `204` 并清除会话 cookie。
 - 默认 Redis 模式下，认证会话保存在 Redis 中，在过期或被撤销前可跨 Dash 重启和原地升级继续有效；使用 `--no-redis` 时，会话只存在于当前进程，并在 Dash 重启后失效。
-- `GET /api/auth/sessions/` 返回当前 Bearer token 用户的 `{ "sessions": [...] }`。每项包含 `id`、`expires_at`、`session_only` 和 `current`。
-- `DELETE /api/auth/sessions/current`、`DELETE /api/auth/sessions/` 和 `DELETE /api/auth/sessions/{sid}` 成功时返回 `204`。
+- `GET /api/auth/sessions` 返回当前 Bearer token 用户的 `{ "sessions": [...] }`。每项包含 `id`、`expires_at`、`session_only` 和 `current`。
+- `DELETE /api/auth/sessions/current`、`DELETE /api/auth/sessions` 和 `DELETE /api/auth/sessions/{sid}` 成功时返回 `204`。
 
 ### 契约规则
 
 - 未知或格式错误的值在边界直接拒绝，不会静默归一化成另一个合法请求。
-- JSON 请求超过路由 body 上限时返回 `413 body_too_large`；JSON 格式错误通常返回 `400 invalid_request`，`POST /api/auth/login` 使用鉴权契约的 `400 invalid_json`。
+- JSON 请求体超过路由上限时返回 `413 body_too_large`。
+- 自动绑定 JSON 请求体的接口要求提交 JSON 对象。JSON 格式错误、缺少请求体或顶层值为 `null` 时，默认返回 `400 invalid_request`，`POST /api/node/virt` 返回 `400 invalid_virt`。登录接口遵循上文的登录规则。对象内部各字段仍按对应接口的约定处理 `null`。
+- 路径和查询参数的类型转换及数值范围校验先于 JSON 解码。例如，向 `PATCH /api/admin/nodes/0` 提交格式错误的 JSON 时，节点 ID 校验先失败，返回 `400 invalid_id`。
+- 自动绑定查询参数的接口只接受每个声明参数出现一次。参数重复或查询串格式错误时返回 `400 invalid_request`，VM 历史查询返回 `400 invalid_query`。整数参数使用十进制，前后不加空格。不使用的可选整数参数应省略，空值会触发校验错误。
 - 核心持久化存储和必需依赖失败会明确返回错误。文档声明的可选边界保留降级语义：Bearer 可选读取转为匿名视图，当前主题不可用时使用前端默认皮肤并暴露 `missing` 或 `broken` 状态。
 
 ### 非 API HTTP 路径
@@ -107,11 +113,21 @@ Bearer 可选端点会把缺失、格式错误、过期、已撤销或其他非�
 | `/deploy/*`                   | 打包携带的节点发布资产；需要 `X-Node-Secret` 或临时 `upgrade_token`        |
 | `/`                           | SPA                                                                        |
 
-`GET /theme/runtime.json` 一次解析主题，返回 `200` 和 `{ "manifest": {...}, "css": "..." }`。清单和样式分别沿用 `/theme/active.json` 和 `/theme/active.css` 的格式。启用管理员 CSS 时额外返回字符串 `custom_css`。默认主题及缺失或损坏回退时，若存在启用的管理员 CSS 则 `manifest` 为 `null`，`css` 为空字符串，否则返回无正文的 `204`。存储错误返回 `503`。HEAD 无正文。
+`GET /theme/runtime.json` 一次解析主题，返回 `200` 和 `{ "manifest": {...}, "css": "..." }`。清单和样式分别沿用 `/theme/active.json` 和 `/theme/active.css` 的格式。启用管理员 CSS 时额外返回字符串 `custom_css`。默认主题及缺失或损坏回退时，若存在启用的管理员 CSS 则 `manifest` 为 `null`，`css` 为空字符串，否则返回无正文的 `204`。存储错误返回 `503 theme_unavailable`。默认主题下，`GET /theme/active.json` 返回 `404 not_found`。这两个接口的错误响应体均为 JSON。HEAD 无正文。
 
 `GET` 和 `HEAD /theme/assets/{id}.{sha256}.{filename}` 公开已安装的主题图片，返回真实图片类型、`X-Content-Type-Options: nosniff` 和 `Cache-Control: public, max-age=31536000, immutable`。图片不存在或哈希不符返回 `404`，读取失败返回 `500`。
 
 ## 节点上报与更新
+
+### 节点 HTTP 鉴权与静态上报
+
+`/api/node` 下的接口在解码 JSON 前检查 `X-Node-Secret`。密钥缺失或无效时返回 `401 unauthorized`。凭据查询服务不可用时返回 `503 service_unavailable`。
+
+这些接口按 IPv4 /24 或 IPv6 /40 网段共享限额，每分钟允许 600 次入口鉴权失败。只有密钥缺失或无效才计入限额。超额后，鉴权失败返回 `429 rate_limited`，有效密钥仍可通过。
+
+`POST /api/node/metrics` 和 `POST /api/node/virt` 在写入前复核凭据。此时密钥已失效的请求不写入，返回 `401 unauthorized`，不计入入口限额。
+
+`POST /api/node/static` 接受最大 1 MiB 的 JSON 请求体。写入成功返回 HTTP 200，响应体为 JSON 对象 `{}`。
 
 ### 节点运行时指标字段
 
@@ -146,7 +162,7 @@ Bearer 可选端点会把缺失、格式错误、过期、已撤销或其他非�
 
 通过 metadata `x-node-secret` 鉴权。`Identify(Empty)` 返回 `install_id`、`created`、`protocol_version: 1`；`Metrics(Report)` 在 `Reply.json` 中返回原 JSON 响应及更新 manifest；`Static(Report)`、`Virt(Report)` 处理成功后返回 `Empty`。`Report.json` 使用原 UTF-8 JSON 载荷，保留缺失值和 64 位整数。指标/静态载荷仍限 1 MiB，VM 快照仍限 4 MiB。HTTP 和 gRPC 共享校验、接收截止时间、节点锁、状态更新和响应构造。
 
-鉴权失败返回 `UNAUTHENTICATED`，按 IP 限流；限流或消息超限返回 `RESOURCE_EXHAUSTED`，非法 JSON/报告字段返回 `INVALID_ARGUMENT`。受理失败按原错误边界映射为 `UNAVAILABLE` 或 `INTERNAL`。HTTP 状态码及响应体不变。 VM 快照更新失败返回 `UNAVAILABLE`，错误标识为 `virt_unavailable`；HTTP 保持 `503 virt_unavailable`。
+鉴权失败返回 `UNAUTHENTICATED`，按 IP 限流；限流或消息超限返回 `RESOURCE_EXHAUSTED`，非法 JSON/报告字段返回 `INVALID_ARGUMENT`。受理失败按原错误边界映射为 `UNAVAILABLE` 或 `INTERNAL`。VM 快照更新失败返回 `UNAVAILABLE`，错误标识为 `virt_unavailable`；HTTP 保持 `503 virt_unavailable`。
 
 `Connect` 是 Node 主动建立的独立双向查询流，首条能力声明须在 5 秒内到达。重连替换该节点的旧会话。派发前及连接期间每秒复查凭据；双方每 20 秒发送心跳，60 秒无消息关闭连接，心跳不刷新指标和在线率。查询总预算 10 秒，每节点最多 32 个待完成查询，结果上限 2 MiB。断线使待完成查询失败，不自动重放。
 
@@ -217,7 +233,7 @@ Guest Agent IP 通过可选 `ips` 数组返回，每台 VM 最多 1024 个不重
 
 可选字段 `ips_collected_at`、`ips_ttl_seconds` 独立描述 IP 样本新鲜度。helper 使用 900 秒 IP TTL；复用时保留原采样时间，省略过期样本以及已知早于 VM 本次启动的样本。成功查询无地址时可以只有新鲜度字段而没有 `ips`。查询失败仅在原 IP 样本未过期时继续使用；读取方必须单独判断 IP 新鲜度，不能只看快照 `stale`。兼容不带这两个字段的报告，此时 IP 新鲜度未知；提供时，IP 时间必须非零且不晚于外层快照的 `collected_at`，TTL 为 1–3600。IP 时间可以晚于该 VM 的 `collected_at`。
 
-最多 4096 台 VM，ID 不得重复；名称和宿主名最多 255 字节，状态字符串最多 64 字节，错误最多 1024 字节；计数器必须是非负有符号 64 位整数。`ttl_seconds` 为 1–3600，采集时间不能超前服务端时间超过 5 分钟。非法 JSON 或数据返回 `400 invalid_virt`；超限返回 `413 body_too_large`；密钥无效返回 `401 unauthorized`（失败鉴权受限流约束）；快照更新失败返回 `503 virt_unavailable`。
+最多 4096 台 VM，ID 不得重复；名称和宿主名最多 255 字节，状态字符串最多 64 字节，错误最多 1024 字节；计数器必须是非负有符号 64 位整数。`ttl_seconds` 为 1–3600，采集时间不能超前服务端时间超过 5 分钟。非法 JSON 或数据返回 `400 invalid_virt`；超限返回 `413 body_too_large`；密钥无效返回 `401 unauthorized`（仅入口鉴权失败受限流约束）；快照更新失败返回 `503 virt_unavailable`。
 
 该接口只暂存宿主机 VM 当前快照，不生成独立节点、不更新宿主在线率、不写宿主历史或流量统计。Dash 在 Redis 中缓存每宿主最新一份快照，`--no-redis` 模式使用进程内存。两种模式均从接收时间起保留 10 分钟，重复或较旧报告不刷新接收时间和过期时间。采样时间已超过 10 分钟的报告返回 `204`，但不再缓存。新鲜度继续使用报告中的 `ttl_seconds`，因此快照可能在缓存到期前已标记过期。缓存到期或内存模式重启后，`snapshot`、`received_at` 为 `null`，`stale` 为 `true`，直到收到新样本。Redis 模式下，Dash 重启后仅可继续读取 Redis 仍保留且未超过原过期时间的快照。Redis 读写失败返回 `503 virt_unavailable`，不会当作空快照，也不切换到内存。暂不提供 LXC、HA 配置和 VM 控制接口；VM 历史按下述接口实时查询。
 
@@ -254,7 +270,7 @@ Guest Agent IP 通过可选 `ips` 数组返回，每台 VM 最多 1024 个不重
 - `POST /api/admin/nodes/{id}/traffic/rebuild` 启动 Billing 专用任务，根据保留期内的网卡 raw 重建该节点的 5 分钟流量事实。成功返回 `202` 和同样的状态体；节点不存在或已删除时返回 `404 not_found`；Lite 模式返回 `409 traffic_rebuild_requires_billing`；已有任意重建任务运行时返回 `409 traffic_rebuild_running`。重建范围取网卡 raw 保留期与 `database.traffic_retention_days` 的交集。任务按 6 小时串行分块重写事实，并在同一事务中让重叠月度快照失效；分块之间释放流量写入门。运行中切换到 Lite 时，已开始的分块先完成，后续分块停止，任务以 `traffic_rebuild_requires_billing` 失败。超出保留窗口的数据不会被恢复。
 - 非法 `tags` 返回 `400 invalid_tags`。
 - 每个节点都保存显式账期。新节点默认为 `calendar_month` 且 `traffic_billing_start_day=1`；非 `whmcs_compatible` 模式保存空 `traffic_billing_anchor_date`；空 `traffic_billing_timezone` 在读取时使用应用时区。
-- 节点统计方向规范化语义稳定：`default` 继承全局统计方向；`out`、`both`、`max` 覆盖该节点。
+- 节点的 `traffic_direction_mode` 为 `default` 时继承全局统计方向。设置为 `out`、`both`、`max` 或 `max_bucket_p95` 时，仅覆盖该节点的统计方向。
 - 非法节点流量字段返回 `400 invalid_traffic_cycle_mode`、`invalid_traffic_cycle_settings`、`invalid_traffic_billing_start_day`、`invalid_traffic_billing_anchor_date`、`invalid_traffic_billing_timezone` 或 `invalid_traffic_direction_mode`。
 - `POST /api/admin/nodes/{id}/upgrade` 成功返回 `204`；节点无法接收自动下发更新时返回 `409 node_upgrade_unsupported`；打包版本、平台或资产不可用时返回 `409`；Dash 无法生成旧 Node 临时下载授权时返回 `503 node_upgrade_grant_error`。
 
@@ -291,6 +307,9 @@ Guest Agent IP 通过可选 `ips` 数组返回，每台 VM 最多 1024 个不重
 - `POST /api/admin/alerts/channels/{id}/test` 的远端发送窗口最长 10 秒。成功后会把本次受测配置标为健康并立即唤醒阻塞通知；测试失败会记录与后台 worker 相同的结构化投递错误。如果成功恢复状态或失败测试错误中的任一结果持久化失败，API 返回 `503 db_error`，不会返回尚未写入健康状态的测试结论。并发保存新配置时以新配置为准，旧 revision 的测试结果不会修改新配置的健康状态。
 - Telegram Bot 收到 HTTP `429` 时，会采用 HTTP `Retry-After` 响应头和 Bot API JSON `parameters.retry_after` 中较长的等待时间，并受 worker 的重试上限约束。
 - 通知 HTTP 客户端最多跟随五次重定向。每一跳都必须保持初始主机名和请求方法；同协议跳转必须保持有效端口，HTTP 可以升级到 HTTPS，HTTPS 降级、跨主机、含用户信息及同协议换端口都会被拒绝。通知请求是 POST，因此只跟随保留方法和请求体的 `307`/`308`，会把 POST 改成 GET 的 `301`/`302`/`303` 会被拒绝。Webhook 签名和渠道凭据只会在该跳通过检查后发送。重定向策略拒绝是确定性投递错误，会将渠道任务置为 `blocked` 并进入低频恢复探测，而不是按瞬时网络故障密集重试。
+- `POST /api/admin/alerts/channels/telegram/mtproto/code` 成功时返回 `login_id` 和可选的 `timeout`（秒）。未返回 `timeout` 时，仍可用 `login_id` 提交验证码。
+- `POST /api/admin/alerts/channels/telegram/mtproto/verify` 在登录完成时返回 `204`，无响应体。需要二次验证时返回 `200` 和 `{"password_required":true}`，客户端继续向 `/password` 提交密码。
+- `/verify` 要求提交 `login_id` 和 `code`。任一字段缺失或去除首尾空白后为空时返回 `400 invalid_fields`。`login_id` 不存在或已过期时返回 `404 not_found`。
 - `/telegram/mtproto/code`、`/verify` 和 `/password` 的 MTProto 登录状态故障返回 `503 login_state_error`。完成登录时只修改发起流程时对应渠道 revision 的 session；渠道被并发替换时，`/verify` 或 `/password` 返回 `409 channel_changed`，必须重新开始登录。
 - 删除渠道会同时将其从告警设置中移除，并丢弃该渠道尚未发送的通知。
 
@@ -318,7 +337,7 @@ Guest Agent IP 通过可选 `ips` 数组返回，每台 VM 最多 1024 个不重
 
 - `GET /api/admin/system/dash-update/status` 返回最近一次 Dash 更新任务状态。`status` 为 `idle`、`running`、`completed` 或 `failed`。响应包含 `available`，并可能包含 `id`、`action`、`channel`、`target_version`、`phase`、`failure_code`、`recovery_path`、`started_at`、`finished_at`、`exit_code`、`log_tail` 和 `unavailable_reason`。必须继续恢复的失败事务使用 `failure_code=recovery_required`；`recovery_path` 指向本机保留的恢复文件。成功向前恢复后任务改为 `completed`；迁移前成功回滚后任务保持 `failed`，使用 `failure_code=rolled_back` 并清空恢复路径。
 - `GET /api/admin/system/dash-update/check?channel=release|prerelease` 返回 `current_version`、`current_channel`、`target_channel`、`latest_version`、`install_revision`、`version_status` 和 `bundled_node_version`。`install_revision` 是用于固定后续执行计划的不透明 SHA-256 安装身份。`version_status` 为 `available`、`current`、`ahead` 或 `unknown`。省略 `channel` 时默认使用 `release`；`prerelease` 只检查 prerelease 发布。本机可用性、安装状态和 GitHub 查询在同一个有界响应预算内并行执行；非法 `channel` 返回 `400 invalid_fields`；本机更新器缺失或被恢复事务阻断时返回 `503 dash_update_unavailable`；GitHub Releases 查询失败或超时返回 `502 dash_update_check_failed`。
-- `POST /api/admin/system/dash-update/run` 必须提交 `action=update|reinstall`、`channel=release|prerelease` 和 `lang=zh|en`。当前客户端还会把前一次检查中的 `target_version`、`expected_current_version` 和 `expected_install_revision` 原样提交；这三个字段必须同时存在。为兼容旧客户端，三个字段都省略时，服务端会在入队前执行有界且无副作用的新检查；任务提交使用独立的有界窗口。任务一旦持久预留，即使 transient unit 的提交结果暂时不确定，也以其状态资源为权威结果。不可变计划在执行器启动前持久化；执行器取得跨进程锁后校验当前版本和安装修订号。过期计划仍作为任务接收，但最终以 `failure_code=install_changed` 失败，绝不会另选目标。普通 `update` 要求目标版本更高；目标相同时会在任务持久化前返回 `409 dash_update_current`，调用方必须显式使用 `reinstall` 才能重新应用同一 release。成功返回 `202` 和状态体；已有任务返回 `409`；字段非法返回 `400 invalid_fields`；更新器不可用返回 `503 dash_update_unavailable`。
+- `POST /api/admin/system/dash-update/run` 必须提交 `action=update|reinstall`、`channel=release|prerelease` 和 `lang=zh|en`。当前客户端还会把前一次检查中的 `target_version`、`expected_current_version` 和 `expected_install_revision` 原样提交；这三个字段必须同时存在。为兼容旧客户端，三个字段都省略时，服务端会在入队前执行有界且无副作用的新检查；任务提交使用独立的有界窗口。任务一旦持久预留，即使 transient unit 的提交结果暂时不确定，也以其状态资源为权威结果。不可变计划在执行器启动前持久化；执行器取得跨进程锁后校验当前版本和安装修订号。过期计划仍作为任务接收，但最终以 `failure_code=install_changed` 失败，绝不会另选目标。普通 `update` 要求目标版本更高；目标相同时会在任务持久化前返回 `409 dash_update_current`，调用方必须显式使用 `reinstall` 才能重新应用同一 release。成功返回 `202` 和状态体。已有任务正在运行时返回 `409` 和该任务的状态体。字段非法返回 `400 invalid_fields`，更新器不可用返回 `503 dash_update_unavailable`。
 - `dash_update_mode=notify` 会让 Dash 按配置通道定期检查更新，并为每个已启用通知渠道入队可用更新提醒。`dash_update_mode=auto` 会定期检查并在发现更高版本时自动启动更新；无法启动更新器时入队失败通知，已启动任务进入终态后入队结果通知，成功启动本身不再单独通知。各渠道通过持久化通知 outbox 独立投递和重试。
 - 管理端控制器基于 Linux/systemd，通过 transient unit 启动打包 Dash 二进制中的 `dash update execute`；`update_dash_linux.sh` 只保留为手工兼容包装。Release 包必须使用格式 v1，包含匹配的 `release.env`、`bin/dash`、`dist/index.html`、`deploy` 下覆盖五个受支持平台/架构目标的全部七个 node/runner 资产、`configs/config.example.yaml` 和 Linux 安装/更新脚本，且这些必需文件不能为空、`Ithiltir-dash/` 下只能有普通文件和目录。`release.env` 以 SHA-256 绑定每个内置资产，候选 Dash 二进制必须同时报告 manifest 中的 Dash 版本和打包节点版本。压缩大小、解压大小和条目数都有硬限制。更新任务可能重启 Dash，调用方收到 `202` 后必须容忍短暂断连。迁移或服务启动需要恢复时，以 root 执行 `DASH_HOME/bin/dash update recover`。
 - `GET /api/admin/system/dash-update/release-notes?lang=zh|en` 从文档站返回 `{ "source_url": "...", "html": "..." }`；非法 `lang` 返回 `400 invalid_fields`；抓取失败返回 `502 release_notes_fetch_failed`。

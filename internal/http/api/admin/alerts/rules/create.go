@@ -6,9 +6,6 @@ import (
 
 	"dash/internal/alertspec"
 	"dash/internal/config"
-	"dash/internal/http/httperr"
-	"dash/internal/http/request"
-	"github.com/Ithildur/EiluneKit/http/middleware"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -29,40 +26,30 @@ func createRoute(r *routes.Blueprint, h *handler) {
 		"/",
 		"Create alert rule",
 		h.createHandler,
-		routes.Use(middleware.RequireJSONBody),
 	)
 	r.Post(
 		"",
 		"Create alert rule",
 		h.createHandler,
-		routes.Use(middleware.RequireJSONBody),
 	)
 }
 
-func (h *handler) createHandler(w http.ResponseWriter, r *http.Request) {
-	var in createInput
-	if ok := request.DecodeJSONOrWriteError(w, r, &in); !ok {
-		return
-	}
-
+func (h *handler) createHandler(ctx context.Context, in createInput) (struct{}, error) {
 	rule, err := ruleFromInput(in)
 	if err != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", err.Error())
-		return
+		return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_fields", err.Error())
 	}
 
-	dbCtx, cancel := context.WithTimeout(r.Context(), config.PGWriteTimeout)
+	dbCtx, cancel := context.WithTimeout(ctx, config.PGWriteTimeout)
 	defer cancel()
 	err = h.store.CreateRule(dbCtx, rule)
 	cancel()
 	if err != nil {
 		if alertspec.IsValidationError(err) {
-			httperr.Write(w, http.StatusBadRequest, "invalid_fields", err.Error())
-			return
+			return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_fields", err.Error())
 		}
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to create rule")
-		return
+		return struct{}{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to create rule")
 	}
 
-	w.WriteHeader(http.StatusNoContent)
+	return struct{}{}, nil
 }

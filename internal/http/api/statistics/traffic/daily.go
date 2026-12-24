@@ -5,10 +5,8 @@ import (
 	"errors"
 	"net/http"
 
-	"dash/internal/http/httperr"
 	"dash/internal/infra"
 	trafficstore "dash/internal/store/traffic"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -36,39 +34,35 @@ func (h *handler) dailyRoute(r *routes.Blueprint) {
 	)
 }
 
-func (h *handler) dailyHandler(w http.ResponseWriter, r *http.Request) {
-	in, ok := h.readQuery(w, r, true)
-	if !ok {
-		return
+func (h *handler) dailyHandler(ctx context.Context, req trafficRequest) (dailyView, error) {
+	in, err := h.readQuery(ctx, req, true)
+	if err != nil {
+		return dailyView{}, err
 	}
 
 	q, err := queryFromInput(in, h.location)
 	if err != nil {
-		httperr.TryWrite(w, httperr.ServiceUnavailable(err))
-		return
+		return dailyView{}, routes.Error(http.StatusServiceUnavailable, "service_unavailable", "service unavailable")
 	}
-	q.P95Enabled, err = h.loadP95Enabled(r.Context(), in)
+	q.P95Enabled, err = h.loadP95Enabled(ctx, in)
 	if err != nil {
-		httperr.TryWrite(w, httperr.ServiceUnavailable(err))
-		return
+		return dailyView{}, routes.Error(http.StatusServiceUnavailable, "service_unavailable", "service unavailable")
 	}
-	items, err := infra.WithPGReadTimeout(r.Context(), func(c context.Context) ([]trafficstore.TrafficDaily, error) {
+	items, err := infra.WithPGReadTimeout(ctx, func(c context.Context) ([]trafficstore.TrafficDaily, error) {
 		return h.traffic.TrafficDaily(c, q)
 	})
 	if errors.Is(err, trafficstore.ErrTrafficDailyUnsupported) {
-		httperr.Write(w, http.StatusConflict, "traffic_daily_requires_billing", "daily traffic requires billing mode")
-		return
+		return dailyView{}, routes.Error(http.StatusConflict, "traffic_daily_requires_billing", "daily traffic requires billing mode")
 	}
 	if err != nil && !errors.Is(err, trafficstore.ErrNoTrafficData) {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch daily traffic")
-		return
+		return dailyView{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to fetch daily traffic")
 	}
 
 	out := dailyView{Items: make([]dailyItemView, 0, len(items))}
 	for _, item := range items {
 		out.Items = append(out.Items, dailyItemViewFrom(item, q.DirectionMode))
 	}
-	response.WriteJSON(w, http.StatusOK, out)
+	return out, nil
 }
 
 func dailyItemViewFrom(item trafficstore.TrafficDaily, direction trafficstore.DirectionMode) dailyItemView {

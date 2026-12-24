@@ -1,10 +1,9 @@
 package version
 
 import (
-	"net/http"
+	"context"
 
 	appversion "dash/internal/version"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -28,9 +27,9 @@ func detailRoute(r *routes.Blueprint) {
 	)
 }
 
-func detailHandler(w http.ResponseWriter, _ *http.Request) {
-	response.WriteJSON(w, http.StatusOK, view{
+func detailHandler(context.Context, struct{}) (view, error) {
+	return view{
 		Version:     appversion.CurrentString(),
 		NodeVersion: appversion.BundledNodeString(),
-	})
+	}, nil
 }

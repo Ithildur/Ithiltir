@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"dash/internal/config"
-	"dash/internal/http/httperr"
 	"dash/internal/http/request"
 	"dash/internal/nodeupdate"
 	nodestore "dash/internal/store/node"
@@ -29,45 +28,33 @@ func upgradeRoute(r *routes.Blueprint, h *handler) {
 	)
 }
 
-func (h *handler) upgradeHandler(w http.ResponseWriter, r *http.Request, rawID string) {
-	id, err := request.ParseIDInt64(rawID)
-	if err != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_id", "invalid id")
-		return
-	}
-
+func (h *handler) upgradeHandler(ctx context.Context, in request.IDPath) (struct{}, error) {
+	id := in.ID
 	target := strings.TrimSpace(appversion.BundledNodeString())
 	if target == "" || target == "unknown" {
-		httperr.Write(w, http.StatusConflict, "node_version_unavailable", "bundled node version is unavailable")
-		return
+		return struct{}{}, routes.Error(http.StatusConflict, "node_version_unavailable", "bundled node version is unavailable")
 	}
 	if err := appversion.ValidateNodeVersion(target); err != nil {
-		httperr.Write(w, http.StatusConflict, "invalid_node_version", "bundled node version is invalid")
-		return
+		return struct{}{}, routes.Error(http.StatusConflict, "invalid_node_version", "bundled node version is invalid")
 	}
 
-	platform, err := h.loadAgentPlatform(r.Context(), id)
+	platform, err := h.loadAgentPlatform(ctx, id)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			httperr.Write(w, http.StatusNotFound, "not_found", "node not found")
-			return
+			return struct{}{}, routes.Error(http.StatusNotFound, "not_found", "node not found")
 		}
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch node")
-		return
+		return struct{}{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to fetch node")
 	}
 	if !canRequestAgentUpdate(platform.Version) {
-		httperr.Write(w, http.StatusConflict, "node_upgrade_unsupported", nodeUpgradeUnsupportedMessage)
-		return
+		return struct{}{}, routes.Error(http.StatusConflict, "node_upgrade_unsupported", nodeUpgradeUnsupportedMessage)
 	}
 	asset, err := nodeupdate.BundledAsset(h.config, platform.OS, platform.Arch)
 	if err != nil {
-		writeAssetError(w, err)
-		return
+		return struct{}{}, assetError(err)
 	}
 	updateURL, err := h.legacyUpdateURL(asset.URL)
 	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "node_upgrade_grant_error", "failed to prepare node update download")
-		return
+		return struct{}{}, routes.Error(http.StatusServiceUnavailable, "node_upgrade_grant_error", "failed to prepare node update download")
 	}
 	update := nodestore.AgentUpdateTarget{
 		Version: target,
@@ -78,7 +65,7 @@ func (h *handler) upgradeHandler(w http.ResponseWriter, r *http.Request, rawID s
 
 	h.store.RequestAgentUpdate(id, update)
 
-	w.WriteHeader(http.StatusNoContent)
+	return struct{}{}, nil
 }
 
 func (h *handler) legacyUpdateURL(rawURL string) (string, error) {
@@ -107,15 +94,15 @@ func canRequestAgentUpdate(current string) bool {
 	return err == nil && ok
 }
 
-func writeAssetError(w http.ResponseWriter, err error) {
+func assetError(err error) error {
 	switch {
 	case errors.Is(err, nodeupdate.ErrMissingPlatform):
-		httperr.Write(w, http.StatusConflict, "node_platform_unknown", "node platform is unknown")
+		return routes.Error(http.StatusConflict, "node_platform_unknown", "node platform is unknown")
 	case errors.Is(err, nodeupdate.ErrUnsupportedPlatform):
-		httperr.Write(w, http.StatusConflict, "node_platform_unsupported", "node platform is unsupported")
+		return routes.Error(http.StatusConflict, "node_platform_unsupported", "node platform is unsupported")
 	case errors.Is(err, nodeupdate.ErrAssetNotFound):
-		httperr.Write(w, http.StatusConflict, "node_asset_missing", "node update asset is missing")
+		return routes.Error(http.StatusConflict, "node_asset_missing", "node update asset is missing")
 	default:
-		httperr.Write(w, http.StatusServiceUnavailable, "node_asset_error", "failed to prepare node update asset")
+		return routes.Error(http.StatusServiceUnavailable, "node_asset_error", "failed to prepare node update asset")
 	}
 }

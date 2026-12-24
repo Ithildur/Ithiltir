@@ -1,15 +1,13 @@
 package mtproto
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
 
-	"dash/internal/http/httperr"
-	"dash/internal/http/request"
 	"dash/internal/notify"
 	"dash/internal/store/mtlogin"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -23,58 +21,42 @@ type verifyView struct {
 }
 
 func verifyRoute(r *routes.Blueprint, h *handler) {
-	r.Post(
-		"/verify",
-		"Verify MTProto code",
-		h.verifyHandler,
-	)
+	r.Post("/verify", "Verify MTProto code", h.verifyHandler,
+		routes.EmptyResponse(http.StatusNoContent, "Login completed"))
 }
 
-func (h *handler) verifyHandler(w http.ResponseWriter, r *http.Request) {
-	var in verifyInput
-	if ok := request.DecodeJSONOrWriteError(w, r, &in); !ok {
-		return
-	}
-
+func (h *handler) verifyHandler(ctx context.Context, in verifyInput) (verifyView, error) {
 	in.LoginID = strings.TrimSpace(in.LoginID)
 	in.Code = strings.TrimSpace(in.Code)
 	if in.LoginID == "" || in.Code == "" {
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", "login_id and code are required")
-		return
+		return verifyView{}, routes.Error(http.StatusBadRequest, "invalid_fields", "login_id and code are required")
 	}
 
-	state, err := h.login.Get(r.Context(), in.LoginID)
+	state, err := h.login.Get(ctx, in.LoginID)
 	if err != nil {
 		if errors.Is(err, mtlogin.ErrNotFound) {
-			httperr.Write(w, http.StatusNotFound, "not_found", "login_id not found")
-			return
+			return verifyView{}, routes.Error(http.StatusNotFound, "not_found", "login_id not found")
 		}
-		httperr.Write(w, http.StatusServiceUnavailable, "login_state_error", "login state unavailable")
-		return
+		return verifyView{}, routes.Error(http.StatusServiceUnavailable, "login_state_error", "login state unavailable")
 	}
 
-	sessionText, passwordRequired, err := notify.VerifyCode(r.Context(), state.Auth, in.Code)
+	sessionText, passwordRequired, err := notify.VerifyCode(ctx, state.Auth, in.Code)
 	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "notify_error", "failed to verify code")
-		return
+		return verifyView{}, routes.Error(http.StatusServiceUnavailable, "notify_error", "failed to verify code")
 	}
 
 	if passwordRequired {
 		state.Auth.Session = sessionText
-		if err := h.login.Save(r.Context(), in.LoginID, state); err != nil {
-			httperr.Write(w, http.StatusServiceUnavailable, "login_state_error", "login state unavailable")
-			return
+		if err := h.login.Save(ctx, in.LoginID, state); err != nil {
+			return verifyView{}, routes.Error(http.StatusServiceUnavailable, "login_state_error", "login state unavailable")
 		}
-		response.WriteJSON(w, http.StatusOK, verifyView{
-			PasswordRequired: true,
-		})
-		return
+		return verifyView{PasswordRequired: true}, nil
 	}
 
-	if err := h.alert.UpdateMTProtoSession(r.Context(), state.ChannelID, state.ChannelRevision, sessionText); err != nil {
-		writeSessionUpdateError(w, err)
-		return
+	if err := h.alert.UpdateMTProtoSession(ctx, state.ChannelID, state.ChannelRevision, sessionText); err != nil {
+		return verifyView{}, sessionUpdateError(err)
 	}
-	h.clearLoginState(r.Context(), in.LoginID)
-	w.WriteHeader(http.StatusNoContent)
+	h.clearLoginState(ctx, in.LoginID)
+	routes.HTTP(ctx).SetStatus(http.StatusNoContent)
+	return verifyView{}, nil
 }

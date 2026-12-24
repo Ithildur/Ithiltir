@@ -1,13 +1,12 @@
 package events
 
 import (
+	"context"
 	"net/http"
 	"time"
 
-	"dash/internal/http/httperr"
 	"dash/internal/infra"
 	alertstore "dash/internal/store/alert"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -32,15 +31,13 @@ func summaryRoute(r *routes.Blueprint, h *handler) {
 	)
 }
 
-func (h *handler) summaryHandler(w http.ResponseWriter, r *http.Request) {
-
-	items, err := infra.WithPGReadTimeout(r.Context(), h.alerts.ListOpenEventSummaries)
+func (h *handler) summaryHandler(ctx context.Context, _ struct{}) (summaryView, error) {
+	items, err := infra.WithPGReadTimeout(ctx, h.alerts.ListOpenEventSummaries)
 	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch alert summaries")
-		return
+		return summaryView{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to fetch alert summaries")
 	}
 
-	response.WriteJSON(w, http.StatusOK, summaryView{Items: summaryViews(items)})
+	return summaryView{Items: summaryViews(items)}, nil
 }
 
 func summaryViews(items []alertstore.OpenEventSummary) []summaryItemView {

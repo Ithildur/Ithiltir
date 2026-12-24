@@ -1,28 +1,21 @@
 package node
 
 import (
-	"net/http"
+	"context"
 
-	"github.com/Ithildur/EiluneKit/http/response"
+	"dash/internal/nodeingest"
 	"github.com/Ithildur/EiluneKit/http/routes"
-
-	"dash/internal/infra"
 )
 
-func (h *handler) identityRoute(r *routes.Blueprint) {
-	r.Post("/identity", "Get node server identity", h.identityHandler, routes.Use(ingestMiddleware()...), routes.Tags("node"))
+func identityRoute(r *routes.Blueprint, h *handler) {
+	r.Post("/identity", "Get node server identity", h.identityHandler,
+		h.ingestMiddleware(0), routes.Tags("node"))
 }
-func (h *handler) identityHandler(w http.ResponseWriter, r *http.Request) {
-	defer r.Body.Close()
-	logger := infra.WithModule("node")
-	if _, _, err := h.authenticate(r.Context(), r); err != nil {
-		h.writeError(w, r, logger, err)
-		return
-	}
-	identity, err := h.ingest.Identity(r.Context())
+
+func (h *handler) identityHandler(ctx context.Context, _ struct{}) (nodeingest.Identity, error) {
+	identity, err := h.ingest.Identity(ctx)
 	if err != nil {
-		h.writeError(w, r, logger, err)
-		return
+		return nodeingest.Identity{}, ingestError(ctx, err)
 	}
-	response.WriteJSON(w, http.StatusOK, identity)
+	return identity, nil
 }

@@ -4,14 +4,11 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strconv"
 	"time"
 
-	"dash/internal/http/httperr"
 	"dash/internal/infra"
 	"dash/internal/store/metricdata"
 	"dash/internal/store/system"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -28,27 +25,31 @@ func Router(metric *metricdata.Store, system *system.Store, loc *time.Location) 
 	return r
 }
 
+type dayRequest struct {
+	ServerID int64  `query:"server_id,required" min:"1"`
+	Date     string `query:"date,required"`
+}
+
 func dayRoute(r *routes.Blueprint, h *handler) {
 	r.Get("/", "Fetch hourly uptime for one calendar day", h.dayHandler)
 	r.Get("", "Fetch hourly uptime for one calendar day", h.dayHandler)
 }
 
-func (h *handler) dayHandler(w http.ResponseWriter, r *http.Request) {
+func (h *handler) dayHandler(ctx context.Context, in dayRequest) (metricdata.UptimeHours, error) {
 	now := time.Now()
-	id, err := strconv.ParseInt(r.URL.Query().Get("server_id"), 10, 64)
-	date, dateErr := time.ParseInLocation(time.DateOnly+" 15", r.URL.Query().Get("date")+" 12", h.loc)
+	id := in.ServerID
+	date, dateErr := time.ParseInLocation(time.DateOnly+" 15", in.Date+" 12", h.loc)
 	if dateErr == nil {
 		date = metricdata.UptimeDayStart(date)
 	}
-	if err != nil || id <= 0 || dateErr != nil || date.Before(metricdata.UptimeStart(now, h.loc)) || date.After(now) {
-		httperr.TryWrite(w, httperr.InvalidRequest(errors.New("server_id and a date within the last 45 calendar days are required")))
-		return
+	if dateErr != nil || date.Before(metricdata.UptimeStart(now, h.loc)) || date.After(now) {
+		return metricdata.UptimeHours{}, routes.Error(http.StatusBadRequest, "invalid_request", "invalid request")
 	}
 	var denied bool
-	out, err := infra.WithPGReadTimeout(r.Context(), func(ctx context.Context) (metricdata.UptimeHours, error) {
-		authorized := routes.Authenticated(r.Context())
+	out, err := infra.WithPGReadTimeout(ctx, func(dbCtx context.Context) (metricdata.UptimeHours, error) {
+		authorized := routes.Authenticated(ctx)
 		if !authorized {
-			settings, err := h.system.GetSettings(ctx)
+			settings, err := h.system.GetSettings(dbCtx)
 			if err != nil {
 				return metricdata.UptimeHours{}, err
 			}
@@ -57,19 +58,16 @@ func (h *handler) dayHandler(w http.ResponseWriter, r *http.Request) {
 				return metricdata.UptimeHours{}, nil
 			}
 		}
-		return h.metric.FetchUptimeDay(ctx, id, date, now, authorized)
+		return h.metric.FetchUptimeDay(dbCtx, id, date, now, authorized)
 	})
 	if denied {
-		httperr.TryWrite(w, httperr.Forbidden(nil))
-		return
+		return metricdata.UptimeHours{}, routes.Error(http.StatusForbidden, "forbidden", "forbidden")
 	}
 	if errors.Is(err, metricdata.ErrServerNotFound) {
-		httperr.TryWrite(w, httperr.NotFound(err))
-		return
+		return metricdata.UptimeHours{}, routes.Error(http.StatusNotFound, "not_found", "resource not found")
 	}
 	if err != nil {
-		httperr.TryWrite(w, httperr.ServiceUnavailable(err))
-		return
+		return metricdata.UptimeHours{}, routes.Error(http.StatusServiceUnavailable, "service_unavailable", "service unavailable")
 	}
-	response.WriteJSON(w, http.StatusOK, out)
+	return out, nil
 }

@@ -4,11 +4,8 @@ import (
 	"context"
 	"net/http"
 
-	"dash/internal/http/httperr"
-	"dash/internal/http/request"
 	"dash/internal/infra"
 	"dash/internal/model"
-	"github.com/Ithildur/EiluneKit/http/middleware"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -22,43 +19,33 @@ func createRoute(r *routes.Blueprint, h *handler) {
 		"/",
 		"Create group",
 		h.createHandler,
-		routes.Use(middleware.RequireJSONBody),
 	)
 	r.Post(
 		"",
 		"Create group",
 		h.createHandler,
-		routes.Use(middleware.RequireJSONBody),
 	)
 }
 
-func (h *handler) createHandler(w http.ResponseWriter, r *http.Request) {
-	var in createInput
-	if ok := request.DecodeJSONOrWriteError(w, r, &in); !ok {
-		return
-	}
-
+func (h *handler) createHandler(ctx context.Context, in createInput) (struct{}, error) {
 	name, err := groupName(in.Name)
 	if err != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_name", err.Error())
-		return
+		return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_name", err.Error())
 	}
 
 	remark := ""
 	if in.Remark != nil {
 		remark, err = groupRemark(*in.Remark)
 		if err != nil {
-			httperr.Write(w, http.StatusBadRequest, "invalid_remark", err.Error())
-			return
+			return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_remark", err.Error())
 		}
 	}
 
-	if _, err := infra.WithPGWriteTimeout(r.Context(), func(c context.Context) (model.Group, error) {
+	if _, err := infra.WithPGWriteTimeout(ctx, func(c context.Context) (model.Group, error) {
 		return h.store.CreateGroup(c, name, remark)
 	}); err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to create group")
-		return
+		return struct{}{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to create group")
 	}
 
-	w.WriteHeader(http.StatusNoContent)
+	return struct{}{}, nil
 }

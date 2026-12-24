@@ -6,11 +6,9 @@ import (
 
 	"dash/internal/alertspec"
 	"dash/internal/config"
-	"dash/internal/http/httperr"
 	"dash/internal/model"
 	alertstore "dash/internal/store/alert"
 	nodestore "dash/internal/store/node"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -55,13 +53,12 @@ func listRoute(r *routes.Blueprint, h *handler) {
 	)
 }
 
-func (h *handler) listHandler(w http.ResponseWriter, r *http.Request) {
-	out, err := loadMounts(r.Context(), h.alert, h.node)
+func (h *handler) listHandler(ctx context.Context, _ struct{}) (listView, error) {
+	out, err := loadMounts(ctx, h.alert, h.node)
 	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch alert mounts")
-		return
+		return listView{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to fetch alert mounts")
 	}
-	response.WriteJSON(w, http.StatusOK, out)
+	return out, nil
 }
 
 func loadMounts(ctx context.Context, alert *alertstore.Store, nodeStore *nodestore.Store) (listView, error) {

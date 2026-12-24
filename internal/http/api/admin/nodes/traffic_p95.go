@@ -6,9 +6,6 @@ import (
 	"net/http"
 
 	"dash/internal/config"
-	"dash/internal/http/httperr"
-	"dash/internal/http/request"
-	"github.com/Ithildur/EiluneKit/http/middleware"
 	"github.com/Ithildur/EiluneKit/http/routes"
 
 	"gorm.io/gorm"
@@ -24,38 +21,29 @@ func trafficP95Route(r *routes.Blueprint, h *handler) {
 		"/traffic-p95",
 		"Update node traffic P95",
 		h.trafficP95Handler,
-		routes.Use(middleware.RequireJSONBody),
 	)
 }
 
-func (h *handler) trafficP95Handler(w http.ResponseWriter, r *http.Request) {
-	var in trafficP95Input
-	if ok := request.DecodeJSONOrWriteError(w, r, &in); !ok {
-		return
-	}
+func (h *handler) trafficP95Handler(ctx context.Context, in trafficP95Input) (struct{}, error) {
 	if in.Enabled == nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", "enabled is required")
-		return
+		return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_fields", "enabled is required")
 	}
 
 	ids, err := normalizeIDList(in.IDs)
 	if err != nil {
-		httperr.Write(w, http.StatusBadRequest, "invalid_ids", err.Error())
-		return
+		return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_ids", err.Error())
 	}
 
-	dbCtx, cancel := context.WithTimeout(r.Context(), config.PGWriteTimeout)
+	dbCtx, cancel := context.WithTimeout(ctx, config.PGWriteTimeout)
 	defer cancel()
 	err = h.store.SetTrafficP95(dbCtx, ids, *in.Enabled)
 	cancel()
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			httperr.Write(w, http.StatusNotFound, "not_found", "node not found")
-			return
+			return struct{}{}, routes.Error(http.StatusNotFound, "not_found", "node not found")
 		}
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to update traffic P95")
-		return
+		return struct{}{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to update traffic P95")
 	}
 
-	w.WriteHeader(http.StatusNoContent)
+	return struct{}{}, nil
 }

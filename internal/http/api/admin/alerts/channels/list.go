@@ -1,11 +1,10 @@
 package channels
 
 import (
+	"context"
 	"net/http"
 
-	"dash/internal/http/httperr"
 	"dash/internal/infra"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -22,12 +21,10 @@ func listRoute(r *routes.Blueprint, h *handler) {
 	)
 }
 
-func (h *handler) listHandler(w http.ResponseWriter, r *http.Request) {
-
-	items, err := infra.WithPGReadTimeout(r.Context(), h.store.ListChannelDeliveries)
+func (h *handler) listHandler(ctx context.Context, _ struct{}) ([]channelView, error) {
+	items, err := infra.WithPGReadTimeout(ctx, h.store.ListChannelDeliveries)
 	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch channels")
-		return
+		return nil, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to fetch channels")
 	}
 
 	out := make([]channelView, 0, len(items))
@@ -35,5 +32,5 @@ func (h *handler) listHandler(w http.ResponseWriter, r *http.Request) {
 		out = append(out, viewFromDelivery(item))
 	}
 
-	response.WriteJSON(w, http.StatusOK, out)
+	return out, nil
 }

@@ -1,14 +1,11 @@
 package traffic
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
-	"dash/internal/http/httperr"
-	"dash/internal/http/request"
 	trafficstore "dash/internal/store/traffic"
-	"github.com/Ithildur/EiluneKit/http/middleware"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -26,46 +23,35 @@ func (h *handler) settingsRoute(r *routes.Blueprint) {
 		h.patchSettingsHandler,
 		routes.Auth(routes.AuthRequired),
 		routes.Use(h.bearer),
-		routes.Use(middleware.RequireJSONBody),
 	)
 }
 
-func (h *handler) settingsHandler(w http.ResponseWriter, r *http.Request) {
-	settings, err := loadSettings(r.Context(), h.traffic, h.location)
+func (h *handler) settingsHandler(ctx context.Context, _ struct{}) (trafficSettingsView, error) {
+	settings, err := loadSettings(ctx, h.traffic, h.location)
 	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch traffic settings")
-		return
+		return trafficSettingsView{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to fetch traffic settings")
 	}
-	response.WriteJSON(w, http.StatusOK, settingsViewFrom(settings))
+	return settingsViewFrom(settings), nil
 }
 
-func (h *handler) patchSettingsHandler(w http.ResponseWriter, r *http.Request) {
-	var in trafficSettingsInput
-	if ok := request.DecodeJSONOrWriteError(w, r, &in); !ok {
-		return
-	}
+func (h *handler) patchSettingsHandler(ctx context.Context, in trafficSettingsInput) (struct{}, error) {
 	if !in.hasFields() {
-		httperr.Write(w, http.StatusBadRequest, "no_fields", "no fields to update")
-		return
+		return struct{}{}, routes.Error(http.StatusBadRequest, "no_fields", "no fields to update")
 	}
 	if in.hasCycleFields() {
-		httperr.Write(
-			w,
+		return struct{}{}, routes.Error(
 			http.StatusBadRequest,
 			"billing_cycle_is_per_node",
 			"billing cycles must be configured per node",
 		)
-		return
 	}
 
-	err := patchSettings(r.Context(), h.traffic, in.patch())
+	err := patchSettings(ctx, h.traffic, in.patch())
 	if errors.Is(err, trafficstore.ErrInvalidSettingsPatch) {
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", "invalid traffic settings")
-		return
+		return struct{}{}, routes.Error(http.StatusBadRequest, "invalid_fields", "invalid traffic settings")
 	}
 	if err != nil {
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to update traffic settings")
-		return
+		return struct{}{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to update traffic settings")
 	}
-	w.WriteHeader(http.StatusNoContent)
+	return struct{}{}, nil
 }

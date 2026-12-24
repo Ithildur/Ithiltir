@@ -1,10 +1,9 @@
 package traffic
 
 import (
-	"net/http"
+	"context"
 
 	trafficjob "dash/internal/traffic"
-	"github.com/Ithildur/EiluneKit/http/response"
 	"github.com/Ithildur/EiluneKit/http/routes"
 )
 
@@ -28,6 +27,6 @@ func rebuildRoute(r *routes.Blueprint, h *handler) {
 	)
 }
 
-func (h *handler) rebuildStatusHandler(w http.ResponseWriter, _ *http.Request) {
-	response.WriteJSON(w, http.StatusOK, h.runner.Current())
+func (h *handler) rebuildStatusHandler(context.Context, struct{}) (trafficjob.RebuildState, error) {
+	return h.runner.Current(), nil
 }

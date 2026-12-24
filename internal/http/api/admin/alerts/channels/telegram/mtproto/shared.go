@@ -6,9 +6,8 @@ import (
 	"log/slog"
 	"net/http"
 
-	"dash/internal/http/httperr"
-	"dash/internal/http/request"
 	alertstore "dash/internal/store/alert"
+	"github.com/Ithildur/EiluneKit/http/routes"
 
 	"gorm.io/gorm"
 )
@@ -17,40 +16,33 @@ type channelInput struct {
 	ChannelID int64 `json:"channel_id"`
 }
 
-func (h *handler) readChannelConfig(w http.ResponseWriter, r *http.Request) (int64, alertstore.MTProtoConfig, bool) {
-	var in channelInput
-	if !request.DecodeJSONOrWriteError(w, r, &in) {
-		return 0, alertstore.MTProtoConfig{}, false
+func (h *handler) channelConfig(ctx context.Context, id int64) (alertstore.MTProtoConfig, error) {
+	if id <= 0 {
+		return alertstore.MTProtoConfig{}, routes.Error(http.StatusBadRequest, "invalid_fields", "channel_id is required")
 	}
-	if in.ChannelID <= 0 {
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", "channel_id is required")
-		return 0, alertstore.MTProtoConfig{}, false
-	}
-
-	cfg, err := h.alert.MTProtoConfig(r.Context(), in.ChannelID)
+	cfg, err := h.alert.MTProtoConfig(ctx, id)
 	switch {
 	case err == nil:
-		return in.ChannelID, cfg, true
+		return cfg, nil
 	case errors.Is(err, gorm.ErrRecordNotFound):
-		httperr.Write(w, http.StatusNotFound, "not_found", "channel not found")
+		return alertstore.MTProtoConfig{}, routes.Error(http.StatusNotFound, "not_found", "channel not found")
 	case errors.Is(err, alertstore.ErrInvalidMTProtoChannel):
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", "invalid mtproto channel")
+		return alertstore.MTProtoConfig{}, routes.Error(http.StatusBadRequest, "invalid_fields", "invalid mtproto channel")
 	default:
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to fetch channel")
+		return alertstore.MTProtoConfig{}, routes.Error(http.StatusServiceUnavailable, "db_error", "failed to fetch channel")
 	}
-	return 0, alertstore.MTProtoConfig{}, false
 }
 
-func writeSessionUpdateError(w http.ResponseWriter, err error) {
+func sessionUpdateError(err error) error {
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
-		httperr.Write(w, http.StatusNotFound, "not_found", "channel not found")
+		return routes.Error(http.StatusNotFound, "not_found", "channel not found")
 	case errors.Is(err, alertstore.ErrInvalidMTProtoChannel):
-		httperr.Write(w, http.StatusBadRequest, "invalid_fields", "invalid mtproto channel")
+		return routes.Error(http.StatusBadRequest, "invalid_fields", "invalid mtproto channel")
 	case errors.Is(err, alertstore.ErrChannelVersionStale):
-		httperr.Write(w, http.StatusConflict, "channel_changed", "channel changed; restart login")
+		return routes.Error(http.StatusConflict, "channel_changed", "channel changed; restart login")
 	default:
-		httperr.Write(w, http.StatusServiceUnavailable, "db_error", "failed to save session")
+		return routes.Error(http.StatusServiceUnavailable, "db_error", "failed to save session")
 	}
 }
 
