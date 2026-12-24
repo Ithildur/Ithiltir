@@ -269,20 +269,21 @@ ensure_process_control() {
 }
 
 stop_manual_processes() {
+	local pattern="^${BIN_PATH}([[:space:]]|$)"
 	local -a pids=()
-	mapfile -t pids < <(pgrep -f -- "$BIN_PATH" 2>/dev/null || true)
+	mapfile -t pids < <(pgrep -f -- "$pattern" 2>/dev/null || true)
 	((${#pids[@]} > 0)) || return 0
 
 	say "停止现有手动 Dash 进程" "Stopping existing manually started Dash process"
 	as_root kill -TERM "${pids[@]}" >/dev/null 2>&1 || true
 	for _ in {1..50}; do
-		mapfile -t pids < <(pgrep -f -- "$BIN_PATH" 2>/dev/null || true)
+		mapfile -t pids < <(pgrep -f -- "$pattern" 2>/dev/null || true)
 		((${#pids[@]} == 0)) && return 0
 		sleep 0.1
 	done
 	as_root kill -KILL "${pids[@]}" >/dev/null 2>&1 || true
 	sleep 0.1
-	if pgrep -f -- "$BIN_PATH" >/dev/null 2>&1; then
+	if pgrep -f -- "$pattern" >/dev/null 2>&1; then
 		die "$(txt "无法停止现有 Dash 进程" "Failed to stop the existing Dash process")"
 	fi
 }
